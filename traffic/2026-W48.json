@@ -1,0 +1,246 @@
+{
+  "archived_at": "2026-11-29T19:54:27Z",
+  "iso_week": "2026-W48",
+  "repo": "Metabuilder-Labs/tokenjam",
+  "views": {
+    "count": 124,
+    "uniques": 24,
+    "daily": [
+      {
+        "timestamp": "2026-11-15T00:00:00Z",
+        "count": 75,
+        "uniques": 4
+      },
+      {
+        "timestamp": "2026-11-16T00:00:00Z",
+        "count": 6,
+        "uniques": 4
+      },
+      {
+        "timestamp": "2026-11-17T00:00:00Z",
+        "count": 2,
+        "uniques": 2
+      },
+      {
+        "timestamp": "2026-11-18T00:00:00Z",
+        "count": 3,
+        "uniques": 3
+      },
+      {
+        "timestamp": "2026-11-19T00:00:00Z",
+        "count": 8,
+        "uniques": 3
+      },
+      {
+        "timestamp": "2026-11-20T00:00:00Z",
+        "count": 4,
+        "uniques": 1
+      },
+      {
+        "timestamp": "2026-11-21T00:00:00Z",
+        "count": 1,
+        "uniques": 1
+      },
+      {
+        "timestamp": "2026-11-22T00:00:00Z",
+        "count": 1,
+        "uniques": 1
+      },
+      {
+        "timestamp": "2026-11-23T00:00:00Z",
+        "count": 1,
+        "uniques": 1
+      },
+      {
+        "timestamp": "2026-11-24T00:00:00Z",
+        "count": 2,
+        "uniques": 2
+      },
+      {
+        "timestamp": "2026-11-25T00:00:00Z",
+        "count": 6,
+        "uniques": 5
+      },
+      {
+        "timestamp": "2026-11-26T00:00:00Z",
+        "count": 6,
+        "uniques": 5
+      },
+      {
+        "timestamp": "2026-11-27T00:00:00Z",
+        "count": 8,
+        "uniques": 4
+      },
+      {
+        "timestamp": "2026-11-28T00:00:00Z",
+        "count": 1,
+        "uniques": 1
+      }
+    ]
+  },
+  "clones": {
+    "count": 1935,
+    "uniques": 373,
+    "daily": [
+      {
+        "timestamp": "2026-11-15T00:00:00Z",
+        "count": 172,
+        "uniques": 23
+      },
+      {
+        "timestamp": "2026-11-16T00:00:00Z",
+        "count": 362,
+        "uniques": 30
+      },
+      {
+        "timestamp": "2026-11-17T00:00:00Z",
+        "count": 240,
+        "uniques": 50
+      },
+      {
+        "timestamp": "2026-11-18T00:00:00Z",
+        "count": 66,
+        "uniques": 15
+      },
+      {
+        "timestamp": "2026-11-19T00:00:00Z",
+        "count": 16,
+        "uniques": 12
+      },
+      {
+        "timestamp": "2026-11-20T00:00:00Z",
+        "count": 18,
+        "uniques": 12
+      },
+      {
+        "timestamp": "2026-11-21T00:00:00Z",
+        "count": 43,
+        "uniques": 23
+      },
+      {
+        "timestamp": "2026-11-22T00:00:00Z",
+        "count": 234,
+        "uniques": 21
+      },
+      {
+        "timestamp": "2026-11-23T00:00:00Z",
+        "count": 157,
+        "uniques": 54
+      },
+      {
+        "timestamp": "2026-11-24T00:00:00Z",
+        "count": 408,
+        "uniques": 38
+      },
+      {
+        "timestamp": "2026-11-25T00:00:00Z",
+        "count": 57,
+        "uniques": 43
+      },
+      {
+        "timestamp": "2026-11-26T00:00:00Z",
+        "count": 66,
+        "uniques": 63
+      },
+      {
+        "timestamp": "2026-11-27T00:00:00Z",
+        "count": 52,
+        "uniques": 12
+      },
+      {
+        "timestamp": "2026-11-28T00:00:00Z",
+        "count": 44,
+        "uniques": 26
+      }
+    ]
+  },
+  "referrers": [
+    {
+      "referrer": "github.com",
+      "count": 5,
+      "uniques": 5
+    },
+    {
+      "referrer": "statics.gov.teams.microsoft.us",
+      "count": 4,
+      "uniques": 2
+    },
+    {
+      "referrer": "Google",
+      "count": 2,
+      "uniques": 2
+    },
+    {
+      "referrer": "com.linkedin.android",
+      "count": 1,
+      "uniques": 1
+    },
+    {
+      "referrer": "linkedin.com",
+      "count": 1,
+      "uniques": 1
+    }
+  ],
+  "paths": [
+    {
+      "path": "/Metabuilder-Labs/tokenjam",
+      "title": "Overview",
+      "count": 52,
+      "uniques": 9
+    },
+    {
+      "path": "/Metabuilder-Labs/tokenjam/pulls",
+      "title": "/pulls",
+      "count": 33,
+      "uniques": 3
+    },
+    {
+      "path": "/Metabuilder-Labs/tokenjam/issues",
+      "title": "/issues",
+      "count": 5,
+      "uniques": 4
+    },
+    {
+      "path": "/Metabuilder-Labs/tokenjam/releases/tag/v0.7.1",
+      "title": "/releases/tag/v0.7.1",
+      "count": 4,
+      "uniques": 4
+    },
+    {
+      "path": "/Metabuilder-Labs/tokenjam/pull/783",
+      "title": "/pull/783",
+      "count": 4,
+      "uniques": 3
+    },
+    {
+      "path": "/metabuilder-labs/tokenjam",
+      "title": "Overview",
+      "count": 3,
+      "uniques": 2
+    },
+    {
+      "path": "/Metabuilder-Labs/tokenjam/commit/22d9edfb53a45d87edee8b0807188d3d483effeb",
+      "title": "/commit/22d9edfb53a45d87edee8b0807188d3d483effeb",
+      "count": 2,
+      "uniques": 2
+    },
+    {
+      "path": "/Metabuilder-Labs/tokenjam/pull/787",
+      "title": "/pull/787",
+      "count": 2,
+      "uniques": 2
+    },
+    {
+      "path": "/Metabuilder-Labs/tokenjam/pull/791",
+      "title": "/pull/791",
+      "count": 2,
+      "uniques": 1
+    },
+    {
+      "path": "/Metabuilder-Labs/tokenjam/pull/792",
+      "title": "/pull/792",
+      "count": 2,
+      "uniques": 1
+    }
+  ]
+}
