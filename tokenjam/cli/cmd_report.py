@@ -21,7 +21,7 @@ from pathlib import Path
 import click
 from rich.markup import escape as _rich_escape
 
-from tokenjam.cli.tj_status import TjCommand
+from tokenjam.cli.tj_status import TjCommand, config_required_message, db_required_message
 from tokenjam.utils.formatting import console
 
 
@@ -73,8 +73,10 @@ def _render_trim_report(
 
     db = ctx.obj.get("db")
     config = ctx.obj.get("config")
-    if db is None or config is None:
-        raise click.ClickException("tj report requires a database connection.")
+    if config is None:
+        raise click.ClickException(config_required_message(ctx.command_path))
+    if db is None:
+        raise click.ClickException(db_required_message(ctx.command_path))
 
     try:
         since_dt = parse_since(since)
@@ -130,8 +132,10 @@ def _render_reuse_report(
 
     db = ctx.obj.get("db")
     config = ctx.obj.get("config")
-    if db is None or config is None:
-        raise click.ClickException("tj report requires a database connection.")
+    if config is None:
+        raise click.ClickException(config_required_message(ctx.command_path))
+    if db is None:
+        raise click.ClickException(db_required_message(ctx.command_path))
 
     conn = getattr(db, "conn", None)
     # planning_texts is supplied only on the API path; conn is supplied only on

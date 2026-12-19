@@ -95,6 +95,15 @@ def db_required_message(command_path: str) -> str:
     )
 
 
+def config_required_message(command_path: str) -> str:
+    """Single copy of the CLI error when a command finds ``config is None``.
+
+    Kept apart from :func:`db_required_message` so a config that failed to
+    load is not reported to the user as a missing database (#733).
+    """
+    return f"{command_path} could not load configuration."
+
+
 def help_consumed_as_option_value_message(command_path: str) -> str:
     """Fallback diagnostic if a DB-requiring leaf runs after a help probe."""
     return (
@@ -229,6 +238,7 @@ class TjGroup(TjCommand, click.Group):
 __all__ = [
     "TjCommand",
     "TjGroup",
+    "config_required_message",
     "db_required_message",
     "help_consumed_as_option_value_message",
     "tj_status",

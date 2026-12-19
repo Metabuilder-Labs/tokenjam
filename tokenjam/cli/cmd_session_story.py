@@ -34,7 +34,7 @@ import click
 from rich.markup import escape
 
 from tokenjam.cli.json_option import json_option, resolve_output_json
-from tokenjam.cli.tj_status import TjCommand
+from tokenjam.cli.tj_status import TjCommand, db_required_message
 from tokenjam.core.method_capture import load_session_method
 from tokenjam.core.method_spine import build_method_spine
 from tokenjam.core.transcript import build_session_story, resolve_projects_root
@@ -89,7 +89,7 @@ def cmd_session_story(ctx: click.Context, session_id: str | None,
     output_json = resolve_output_json(ctx, output_json_flag)
     db = ctx.obj.get("db")
     if db is None:
-        raise click.ClickException("session-story requires a database connection.")
+        raise click.ClickException(db_required_message(ctx.command_path))
 
     conn = getattr(db, "conn", None)
     if conn is None:

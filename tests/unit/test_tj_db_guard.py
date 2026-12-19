@@ -10,6 +10,7 @@ from click.testing import CliRunner
 from tokenjam.cli.tj_status import (
     TjCommand,
     TjGroup,
+    config_required_message,
     db_required_message,
     help_consumed_as_option_value_message,
 )
@@ -19,6 +20,67 @@ def test_db_required_message_names_command_path() -> None:
     msg = db_required_message("tj loop annotate")
     assert "tj loop annotate requires either a direct DuckDB connection" in msg
     assert "api.{host,port}" in msg
+
+
+def test_config_required_message_names_command_path_not_the_database() -> None:
+    msg = config_required_message("tj context")
+    assert msg == "tj context could not load configuration."
+    assert "DuckDB" not in msg
+
+
+def _leaf_ctx(name: str, obj: dict) -> click.Context:
+    """A context for the real `tj <name>` leaf, with `ctx.command_path` set."""
+    from tokenjam.cli.main import cli
+
+    root = click.Context(cli, info_name="tj", obj=obj)
+    command = cli.get_command(root, name)
+    assert command is not None
+    return click.Context(command, info_name=name, parent=root, obj=obj)
+
+
+def test_resolve_data_access_names_the_command() -> None:
+    """`resolve_data_access` bypasses the `TjCommand.invoke` guard, so it has
+    to give the same message on its own, naming the command (#733)."""
+    from tokenjam.cli.data_access import resolve_data_access
+    from tokenjam.core.config import TjConfig
+
+    ctx = _leaf_ctx("context", {"db": None, "config": TjConfig(version="1")})
+    with pytest.raises(click.ClickException) as exc:
+        resolve_data_access(ctx)
+    assert exc.value.message == db_required_message("tj context")
+
+
+def test_resolve_data_access_reports_a_missing_config_as_config() -> None:
+    from tokenjam.cli.data_access import resolve_data_access
+
+    ctx = _leaf_ctx("quota-audit", {"db": MagicMock(), "config": None})
+    with pytest.raises(click.ClickException) as exc:
+        resolve_data_access(ctx)
+    assert exc.value.message == config_required_message("tj quota-audit")
+
+
+@pytest.mark.parametrize("name", ["context", "quota-audit", "tokenmaxx", "session-story"])
+def test_leaf_body_without_db_uses_the_shared_message(name: str) -> None:
+    """The leaf's own check, reached by invoking its callback directly (which
+    skips the `TjCommand.invoke` guard), gives the shared message too."""
+    from tokenjam.core.config import TjConfig
+
+    ctx = _leaf_ctx(name, {"db": None, "config": TjConfig(version="1"), "agent": None})
+    with ctx, pytest.raises(click.ClickException) as exc:
+        ctx.invoke(ctx.command.callback, **{
+            p.name: p.get_default(ctx) for p in ctx.command.params if p.name
+        })
+    assert exc.value.message == db_required_message(f"tj {name}")
+
+
+@pytest.mark.parametrize("name", ["context", "quota-audit", "tokenmaxx"])
+def test_leaf_body_without_config_reports_config(name: str) -> None:
+    ctx = _leaf_ctx(name, {"db": MagicMock(), "config": None, "agent": None})
+    with ctx, pytest.raises(click.ClickException) as exc:
+        ctx.invoke(ctx.command.callback, **{
+            p.name: p.get_default(ctx) for p in ctx.command.params if p.name
+        })
+    assert exc.value.message == config_required_message(f"tj {name}")
 
 
 def test_help_consumed_as_option_value_message_names_command_path() -> None:
