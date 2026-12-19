@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
+import pytest
 from click.testing import CliRunner
 
 from tokenjam.cli.cmd_stop import cmd_stop
@@ -310,10 +311,14 @@ class TestStopTimeout:
         assert result.exit_code == 0, result.output
         wait_mock.assert_called_once_with(12345, timeout_s=30.0)
 
-    def test_rejects_a_timeout_that_is_not_positive(self):
-        result = CliRunner().invoke(cmd_stop, ["--timeout", "0"], obj={})
+    @pytest.mark.parametrize("value", ["0", "nan", "inf"])
+    def test_rejects_a_timeout_that_is_not_a_positive_finite_number(self, value):
+        # nan and inf would make the SIGTERM wait endless, so SIGKILL never came.
+        with patch("tokenjam.cli.cmd_stop.stop_tj_serve") as stop_mock:
+            result = CliRunner().invoke(cmd_stop, ["--timeout", value], obj={})
         assert result.exit_code == 2
         assert "--timeout" in result.output
+        stop_mock.assert_not_called()
 
 
 class TestWaitForExit:

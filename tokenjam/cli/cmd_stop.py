@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import os
 import signal
 import subprocess
@@ -139,10 +140,21 @@ def stop_tj_serve(
     return (bool(stopped_via) and not failed_via), stopped_via
 
 
+def _finite_timeout(
+    ctx: click.Context, param: click.Parameter, value: float,
+) -> float:
+    # FloatRange lets nan and inf through, and either would make the wait
+    # never end, so tj stop would never escalate to SIGKILL.
+    if not math.isfinite(value):
+        raise click.BadParameter("must be a finite number of seconds.")
+    return value
+
+
 @click.command("stop", cls=TjCommand, status_message="Stopping tj serve…")
 @click.option(
     "--timeout", "timeout_s",
     type=click.FloatRange(min=0, min_open=True),
+    callback=_finite_timeout,
     default=_TERM_WAIT_S, show_default=True,
     help="Seconds to wait for tj serve to exit after SIGTERM before sending SIGKILL.",
 )
