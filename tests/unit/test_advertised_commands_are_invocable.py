@@ -24,6 +24,7 @@ import re
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
+import click
 import pytest
 from click.testing import CliRunner
 
@@ -66,6 +67,12 @@ def assert_invocable(command: str) -> None:
     value is the user's choice, and a wrong one is a different error than the
     one under test). `--help` short-circuits before any DB or analyzer work,
     so this checks the PARSE, which is the thing that was broken.
+
+    `--help` is also eager, so Click returns before converting a single
+    value: `tj optimize --validate verbosity --help` exits 0 although the
+    command itself is a usage error. The second half parses the same tokens
+    without `--help` and without running anything, so a value the option or
+    argument does not accept fails here too.
     """
     tokens = command.split()[1:]  # drop the `tj`
     resolved: list[str] = []
@@ -82,6 +89,30 @@ def assert_invocable(command: str) -> None:
         f"(ran: tj {' '.join(resolved)} --help) -> {result.output}"
     )
 
+    try:
+        _parse_without_running(resolved)
+    except click.MissingParameter:
+        pass  # a dropped positional placeholder: the user supplies it
+    except click.UsageError as exc:
+        raise AssertionError(
+            f"advertised command does not parse: `{command}` "
+            f"(parsed: tj {' '.join(resolved)}) -> {exc.format_message()}"
+        ) from None
+
+
+def _parse_without_running(args: list[str]) -> None:
+    """Parse `args` down the real command tree, converting every value the
+    way `tj` would, but never invoke a callback (no DB, no analyzer). This
+    is the walk `click.Group.invoke` does, minus the invoking."""
+    ctx = cli.make_context("tj", list(args))
+    while isinstance(ctx.command, click.Group):
+        rest = [*ctx._protected_args, *ctx.args]
+        if not rest:
+            return
+        name, command, rest = ctx.command.resolve_command(ctx, rest)
+        assert command is not None and name is not None
+        ctx = command.make_context(name, rest, parent=ctx)
+
 
 # --------------------------------------------------------------------------- #
 # The guard itself has to be able to fail
@@ -97,6 +128,20 @@ def test_the_guard_rejects_an_option_the_command_does_not_declare():
 def test_the_guard_rejects_a_subcommand_that_does_not_exist():
     with pytest.raises(AssertionError):
         assert_invocable("tj no-such-command")
+
+
+@pytest.mark.parametrize("command", [
+    "tj optimize --validate verbosity",  # #782: --validate only takes downsize
+    "tj optimize --validate",            # the value is missing altogether
+    "tj optimize no-such-analyzer",      # positional choice
+    "tj cost --group-by nothing",
+])
+def test_the_guard_rejects_a_value_the_command_does_not_accept(command):
+    """`--help` is eager, so it masks a bad VALUE (#782): Click exits 0
+    before converting it. A string with a value the command rejects is as
+    dead to the user as one with an unknown option."""
+    with pytest.raises(AssertionError):
+        assert_invocable(command)
 
 
 def test_the_guard_finds_commands_in_prose():
@@ -219,6 +264,39 @@ def test_every_command_the_statusline_nudges_advertise_runs():
         assert_invocable(command)
 
 
+def test_every_command_the_verbosity_finding_advertises_runs(capsys):
+    """#782: the verbosity remedy told the user to measure with
+    `tj optimize --validate`, which rejects verbosity. No test rendered this
+    card, so the guard never saw the string."""
+    from tokenjam.cli.cmd_optimize import _render_verbosity
+    from tokenjam.core.optimize.analyzers.output_verbosity import (
+        VerbosityCandidate,
+        VerbosityFinding,
+    )
+
+    finding = VerbosityFinding(
+        candidates=[VerbosityCandidate(
+            session_id="sess-loud-0001", agent_id="support-bot", model="m",
+            task_shape=[], cohort_sessions=8, output_tokens=8000,
+            baseline_output_tokens=600, over_baseline_tokens=7400,
+            over_baseline_multiple=13.3, output_input_ratio=2.1,
+            recoverable_usd=0.11,
+        )],
+        total_candidates=1, sessions_examined=9, cohorts_examined=1,
+        suggested_max_tokens=620,
+    )
+    _render_verbosity(finding, pricing_mode="api", marker="①")
+    # The remedy is one long line that Rich wraps at the runner's width, so
+    # the command can straddle a line break: collapse the wrapping first.
+    rendered = " ".join(capsys.readouterr().out.split())
+
+    commands = advertised_commands(rendered)
+    assert commands, rendered
+    for command in commands:
+        assert_invocable(command)
+    assert "tj optimize verbosity" in commands
+
+
 @pytest.mark.parametrize("command", [
     "tj status -v",
     "tj -v status",
@@ -252,6 +330,6 @@ def test_every_command_the_shipped_finding_advertises_runs(capsys):
     _render_shipped(finding, pricing_mode="api")
     rendered = capsys.readouterr().out
     commands = advertised_commands(rendered)
-    assert commands, rendered
+    assert "tj session-story <session_id>" in commands, rendered
     for command in commands:
         assert_invocable(command)
