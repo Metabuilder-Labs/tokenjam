@@ -33,7 +33,7 @@ import click
 
 from tokenjam.cli.data_access import resolve_data_access
 from tokenjam.cli.json_option import json_option, resolve_output_json
-from tokenjam.cli.tj_status import TjCommand
+from tokenjam.cli.tj_status import TjCommand, config_required_message, db_required_message
 from tokenjam.core.framing import Framing
 from tokenjam.core.model_tiers import PREMIUM_TIER_LABEL
 from tokenjam.core.optimize.types import (
@@ -63,8 +63,10 @@ def cmd_quota_audit(ctx: click.Context, agent: str | None, since: str,
     db = ctx.obj.get("db")
     config = ctx.obj.get("config")
     agent = agent or ctx.obj.get("agent")
-    if db is None or config is None:
-        raise click.ClickException("quota-audit requires a database connection.")
+    if config is None:
+        raise click.ClickException(config_required_message(ctx.command_path))
+    if db is None:
+        raise click.ClickException(db_required_message(ctx.command_path))
 
     # Validate the window up-front so the direct and serve paths agree on the
     # error message.
