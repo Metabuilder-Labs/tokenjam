@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
+import pytest
 from click.testing import CliRunner
 
 from tokenjam.cli.cmd_stop import cmd_stop
@@ -250,6 +251,74 @@ class TestStopVerifiesTermination:
 
         assert stopped is False
         assert stopped_via == []
+
+
+class TestStopTimeout:
+    """`tj stop --timeout` sets how long a slow-exiting daemon gets after
+    SIGTERM before it is sent SIGKILL (#562)."""
+
+    @staticmethod
+    def _slow_daemon(exit_after_s: float):
+        """A daemon whose SIGTERM shutdown takes `exit_after_s` seconds and
+        which SIGKILL ends at once. Returns (kill_mock, wait_fake)."""
+        signals: list[int] = []
+        kill_mock = MagicMock(side_effect=lambda pid, sig: signals.append(sig))
+
+        def wait_fake(pid, *, timeout_s):
+            if signals and signals[-1] == 9:  # SIGKILL
+                return True
+            return timeout_s >= exit_after_s
+
+        return kill_mock, wait_fake
+
+    def _stop(self, args, tmp_path, monkeypatch, *, kill_mock, wait):
+        monkeypatch.setattr("tokenjam.cli.cmd_stop.Path.home", lambda: tmp_path)
+        with patch("tokenjam.cli.cmd_stop.os.kill", kill_mock), \
+             patch("tokenjam.cli.cmd_stop._find_serve_pid",
+                   MagicMock(side_effect=[12345, None])), \
+             patch("tokenjam.cli.cmd_stop._wait_for_exit", wait):
+            return CliRunner().invoke(cmd_stop, args, obj={})
+
+    def test_default_wait_lets_a_slow_daemon_finish_its_shutdown(
+        self, tmp_path, monkeypatch,
+    ):
+        kill_mock, wait_fake = self._slow_daemon(exit_after_s=3.0)
+        result = self._stop([], tmp_path, monkeypatch,
+                            kill_mock=kill_mock, wait=MagicMock(side_effect=wait_fake))
+
+        assert result.exit_code == 0, result.output
+        kill_mock.assert_called_once_with(12345, 15)  # SIGTERM only
+        assert "PID 12345 (SIGKILL)" not in result.output
+        assert "tj serve stopped" in result.output
+
+    def test_short_timeout_escalates_a_slow_daemon_to_sigkill(
+        self, tmp_path, monkeypatch,
+    ):
+        kill_mock, wait_fake = self._slow_daemon(exit_after_s=3.0)
+        result = self._stop(["--timeout", "1"], tmp_path, monkeypatch,
+                            kill_mock=kill_mock, wait=MagicMock(side_effect=wait_fake))
+
+        assert result.exit_code == 0, result.output
+        kill_mock.assert_any_call(12345, 15)
+        kill_mock.assert_any_call(12345, 9)
+        assert "PID 12345 (SIGKILL)" in result.output
+
+    def test_timeout_is_the_sigterm_wait(self, tmp_path, monkeypatch):
+        wait_mock = MagicMock(return_value=True)
+        result = self._stop(["--timeout", "30"], tmp_path, monkeypatch,
+                            kill_mock=MagicMock(), wait=wait_mock)
+
+        assert result.exit_code == 0, result.output
+        wait_mock.assert_called_once_with(12345, timeout_s=30.0)
+
+    @pytest.mark.parametrize("value", ["0", "nan", "inf"])
+    def test_rejects_a_timeout_that_is_not_a_positive_finite_number(self, value):
+        # nan and inf would make the SIGTERM wait endless, so SIGKILL never came.
+        with patch("tokenjam.cli.cmd_stop.stop_tj_serve") as stop_mock:
+            result = CliRunner().invoke(cmd_stop, ["--timeout", value], obj={})
+        assert result.exit_code == 2
+        assert "--timeout" in result.output
+        stop_mock.assert_not_called()
 
 
 class TestWaitForExit:

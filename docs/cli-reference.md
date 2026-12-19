@@ -528,8 +528,13 @@ PID-file discovery requires a matching command line from `/proc` or `ps`. If
 neither can establish the process identity, TokenJam leaves that PID alone;
 a live PID by itself is not proof that it still belongs to the daemon.
 
+`tj stop` sends SIGTERM and waits up to 10 seconds for the daemon to exit (it
+returns as soon as it does) before sending SIGKILL. `--timeout` changes that
+wait, for example to give a daemon that is flushing a large batch more time.
+
 ```bash
 tj stop
+tj stop --timeout 30   # wait up to 30s after SIGTERM before SIGKILL
 ```
 
 ### `tj uninstall`

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import os
 import signal
 import subprocess
@@ -17,8 +18,11 @@ from tokenjam.utils.formatting import console
 # signal didn't land. SIGTERM gets the longer window (graceful shutdown --
 # flushing the pipeline, closing DuckDB); SIGKILL is immediate at the kernel
 # level, so a short window is just there to observe the exit, not to wait on
-# any handler.
-_TERM_WAIT_S = 2.0
+# any handler. The SIGTERM default used to be 2s, which a daemon flushing its
+# pipeline under load can overrun (#562); the wait returns as soon as the
+# process exits, so a longer window only costs time when shutdown is slow.
+# `tj stop --timeout` overrides it.
+_TERM_WAIT_S = 10.0
 _KILL_WAIT_S = 1.0
 _POLL_INTERVAL_S = 0.05
 
@@ -36,13 +40,16 @@ _DISCOVERY_MAX_MISSES = 30
 _DISCOVERY_RETRY_S = 0.1
 
 
-def stop_tj_serve(*, quiet: bool = False) -> tuple[bool, list[str]]:
+def stop_tj_serve(
+    *, quiet: bool = False, term_wait_s: float = _TERM_WAIT_S,
+) -> tuple[bool, list[str]]:
     """Stop tj serve (launchd/systemd + orphan foreground processes).
 
     Callable from onboard/backfill without requiring ``tj`` on PATH.
     Returns ``(stopped, stopped_via)`` where *stopped* is True only once
     every process this call signaled has been confirmed to have exited --
-    never on a signal simply having been sent.
+    never on a signal simply having been sent. *term_wait_s* is how long a
+    signaled process gets to exit after SIGTERM before it is sent SIGKILL.
     """
     plist_path = Path.home() / "Library/LaunchAgents/com.tokenjam.serve.plist"
     systemd_path = Path.home() / ".config/systemd/user/tokenjam.service"
@@ -100,7 +107,7 @@ def stop_tj_serve(*, quiet: bool = False) -> tuple[bool, list[str]]:
             break
         signaled.add(pid)
 
-        if _wait_for_exit(pid, timeout_s=_TERM_WAIT_S):
+        if _wait_for_exit(pid, timeout_s=term_wait_s):
             stopped_via.append(f"PID {pid}")
             continue
 
@@ -133,11 +140,28 @@ def stop_tj_serve(*, quiet: bool = False) -> tuple[bool, list[str]]:
     return (bool(stopped_via) and not failed_via), stopped_via
 
 
+def _finite_timeout(
+    ctx: click.Context, param: click.Parameter, value: float,
+) -> float:
+    # FloatRange lets nan and inf through, and either would make the wait
+    # never end, so tj stop would never escalate to SIGKILL.
+    if not math.isfinite(value):
+        raise click.BadParameter("must be a finite number of seconds.")
+    return value
+
+
 @click.command("stop", cls=TjCommand, status_message="Stopping tj serve…")
+@click.option(
+    "--timeout", "timeout_s",
+    type=click.FloatRange(min=0, min_open=True),
+    callback=_finite_timeout,
+    default=_TERM_WAIT_S, show_default=True,
+    help="Seconds to wait for tj serve to exit after SIGTERM before sending SIGKILL.",
+)
 @click.pass_context
-def cmd_stop(ctx: click.Context) -> None:
+def cmd_stop(ctx: click.Context, timeout_s: float) -> None:
     """Stop the tj serve daemon."""
-    stop_tj_serve()
+    stop_tj_serve(term_wait_s=timeout_s)
 
 
 def _launchd_label_loaded(label: str) -> bool:
