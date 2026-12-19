@@ -162,21 +162,21 @@ def _print_delegated(outcome: DelegatedBackfill) -> None:
     """The daemon took the run: say so, and where its result shows up."""
     if outcome.started:
         console.print(
-            "[bold]tj serve[/bold] holds the database, so it is running this backfill "
+            "The daemon ([bold]tj serve[/bold]) holds the database, so it is running this backfill "
             f"itself from {outcome.root} in the background."
         )
     elif outcome.running:
         console.print(
-            "[bold]tj serve[/bold] is already running a transcript backfill; "
+            "The daemon ([bold]tj serve[/bold]) is already running a transcript backfill; "
             "this request joins it."
         )
     else:
         raise click.ClickException(
-            "tj serve did not start the backfill. Stop it (tj stop) and re-run."
+            "The daemon (tj serve) did not start the backfill. Stop it (tj stop) and re-run."
         )
     console.print(
         "  Progress: [accent]tj backfill status[/accent] "
-        "(sessions appear in [accent]tj status[/accent] as they land)."
+        "(as sessions land, they appear in [accent]tj status[/accent])."
     )
 
 
