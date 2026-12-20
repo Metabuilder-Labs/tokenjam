@@ -1,51 +1,11 @@
 {
-  "archived_at": "2026-12-14T03:12:41Z",
+  "archived_at": "2026-12-20T16:48:23Z",
   "iso_week": "2026-W51",
   "repo": "Metabuilder-Labs/tokenjam",
   "views": {
-    "count": 392,
-    "uniques": 366,
+    "count": 41,
+    "uniques": 29,
     "daily": [
-      {
-        "timestamp": "2026-11-28T00:00:00Z",
-        "count": 1,
-        "uniques": 1
-      },
-      {
-        "timestamp": "2026-11-29T00:00:00Z",
-        "count": 5,
-        "uniques": 4
-      },
-      {
-        "timestamp": "2026-11-30T00:00:00Z",
-        "count": 16,
-        "uniques": 6
-      },
-      {
-        "timestamp": "2026-12-01T00:00:00Z",
-        "count": 8,
-        "uniques": 3
-      },
-      {
-        "timestamp": "2026-12-02T00:00:00Z",
-        "count": 3,
-        "uniques": 3
-      },
-      {
-        "timestamp": "2026-12-03T00:00:00Z",
-        "count": 3,
-        "uniques": 2
-      },
-      {
-        "timestamp": "2026-12-04T00:00:00Z",
-        "count": 337,
-        "uniques": 335
-      },
-      {
-        "timestamp": "2026-12-05T00:00:00Z",
-        "count": 6,
-        "uniques": 5
-      },
       {
         "timestamp": "2026-12-06T00:00:00Z",
         "count": 0,
@@ -75,53 +35,53 @@
         "timestamp": "2026-12-11T00:00:00Z",
         "count": 0,
         "uniques": 0
+      },
+      {
+        "timestamp": "2026-12-12T00:00:00Z",
+        "count": 0,
+        "uniques": 0
+      },
+      {
+        "timestamp": "2026-12-13T00:00:00Z",
+        "count": 3,
+        "uniques": 3
+      },
+      {
+        "timestamp": "2026-12-14T00:00:00Z",
+        "count": 4,
+        "uniques": 4
+      },
+      {
+        "timestamp": "2026-12-15T00:00:00Z",
+        "count": 5,
+        "uniques": 1
+      },
+      {
+        "timestamp": "2026-12-16T00:00:00Z",
+        "count": 4,
+        "uniques": 3
+      },
+      {
+        "timestamp": "2026-12-17T00:00:00Z",
+        "count": 3,
+        "uniques": 3
+      },
+      {
+        "timestamp": "2026-12-18T00:00:00Z",
+        "count": 6,
+        "uniques": 5
+      },
+      {
+        "timestamp": "2026-12-19T00:00:00Z",
+        "count": 3,
+        "uniques": 3
       }
     ]
   },
   "clones": {
-    "count": 2886,
-    "uniques": 485,
+    "count": 2068,
+    "uniques": 429,
     "daily": [
-      {
-        "timestamp": "2026-11-28T00:00:00Z",
-        "count": 44,
-        "uniques": 26
-      },
-      {
-        "timestamp": "2026-11-29T00:00:00Z",
-        "count": 285,
-        "uniques": 92
-      },
-      {
-        "timestamp": "2026-11-30T00:00:00Z",
-        "count": 1271,
-        "uniques": 35
-      },
-      {
-        "timestamp": "2026-12-01T00:00:00Z",
-        "count": 31,
-        "uniques": 26
-      },
-      {
-        "timestamp": "2026-12-02T00:00:00Z",
-        "count": 31,
-        "uniques": 26
-      },
-      {
-        "timestamp": "2026-12-03T00:00:00Z",
-        "count": 30,
-        "uniques": 17
-      },
-      {
-        "timestamp": "2026-12-04T00:00:00Z",
-        "count": 31,
-        "uniques": 20
-      },
-      {
-        "timestamp": "2026-12-05T00:00:00Z",
-        "count": 145,
-        "uniques": 108
-      },
       {
         "timestamp": "2026-12-06T00:00:00Z",
         "count": 31,
@@ -151,79 +111,129 @@
         "timestamp": "2026-12-11T00:00:00Z",
         "count": 324,
         "uniques": 165
+      },
+      {
+        "timestamp": "2026-12-12T00:00:00Z",
+        "count": 93,
+        "uniques": 19
+      },
+      {
+        "timestamp": "2026-12-13T00:00:00Z",
+        "count": 24,
+        "uniques": 16
+      },
+      {
+        "timestamp": "2026-12-14T00:00:00Z",
+        "count": 185,
+        "uniques": 44
+      },
+      {
+        "timestamp": "2026-12-15T00:00:00Z",
+        "count": 187,
+        "uniques": 38
+      },
+      {
+        "timestamp": "2026-12-16T00:00:00Z",
+        "count": 29,
+        "uniques": 21
+      },
+      {
+        "timestamp": "2026-12-17T00:00:00Z",
+        "count": 268,
+        "uniques": 89
+      },
+      {
+        "timestamp": "2026-12-18T00:00:00Z",
+        "count": 32,
+        "uniques": 19
+      },
+      {
+        "timestamp": "2026-12-19T00:00:00Z",
+        "count": 232,
+        "uniques": 24
       }
     ]
   },
   "referrers": [
     {
       "referrer": "github.com",
-      "count": 10,
+      "count": 8,
       "uniques": 6
     },
     {
       "referrer": "Google",
       "count": 2,
       "uniques": 2
+    },
+    {
+      "referrer": "t.co",
+      "count": 2,
+      "uniques": 1
+    },
+    {
+      "referrer": "volodymyr.space",
+      "count": 1,
+      "uniques": 1
     }
   ],
   "paths": [
     {
       "path": "/Metabuilder-Labs/tokenjam",
       "title": "Overview",
-      "count": 31,
-      "uniques": 18
+      "count": 21,
+      "uniques": 14
     },
     {
-      "path": "/Metabuilder-Labs/tokenjam/commits",
-      "title": "/commits",
-      "count": 6,
+      "path": "/metabuilder-labs/tokenjam",
+      "title": "Overview",
+      "count": 3,
       "uniques": 2
     },
     {
-      "path": "/Metabuilder-Labs/tokenjam/commit/22d9edfb53a45d87edee8b0807188d3d483effeb",
-      "title": "/commit/22d9edfb53a45d87edee8b0807188d3d483effeb",
+      "path": "/Metabuilder-Labs/tokenjam/blob/HEAD/plugin/commands/doctor.md",
+      "title": "/blob/HEAD/plugin/commands/doctor.md",
       "count": 2,
       "uniques": 2
     },
     {
-      "path": "/Metabuilder-Labs/tokenjam/pull/103",
-      "title": "/pull/103",
+      "path": "/Metabuilder-Labs/tokenjam/issues",
+      "title": "/issues",
       "count": 2,
-      "uniques": 2
+      "uniques": 1
     },
     {
-      "path": "/Metabuilder-Labs/tokenjam/pull/22",
-      "title": "/pull/22",
-      "count": 2,
-      "uniques": 2
+      "path": "/Metabuilder-Labs/TokenJam",
+      "title": "Overview",
+      "count": 1,
+      "uniques": 1
     },
     {
-      "path": "/Metabuilder-Labs/tokenjam/pull/453",
-      "title": "/pull/453",
-      "count": 2,
-      "uniques": 2
-    },
-    {
-      "path": "/Metabuilder-Labs/tokenjam/pull/599",
-      "title": "/pull/599",
-      "count": 2,
-      "uniques": 2
-    },
-    {
-      "path": "/Metabuilder-Labs/tokenjam/pull/624",
-      "title": "/pull/624",
-      "count": 2,
-      "uniques": 2
-    },
-    {
-      "path": "/Metabuilder-Labs/tokenjam/pull/664",
-      "title": "/pull/664",
-      "count": 2,
-      "uniques": 2
+      "path": "/Metabuilder-Labs/tokenjam/blob/main/Makefile",
+      "title": "/blob/main/Makefile",
+      "count": 1,
+      "uniques": 1
     },
     {
       "path": "/Metabuilder-Labs/tokenjam/blob/main/docs/openclaw.md",
       "title": "/blob/main/docs/openclaw.md",
+      "count": 1,
+      "uniques": 1
+    },
+    {
+      "path": "/Metabuilder-Labs/tokenjam/blob/main/docs/optimize/downsize.md",
+      "title": "/blob/main/docs/optimize/downsize.md",
+      "count": 1,
+      "uniques": 1
+    },
+    {
+      "path": "/Metabuilder-Labs/tokenjam/blob/main/tokenjam/core/db.py",
+      "title": "/blob/main/tokenjam/core/db.py",
+      "count": 1,
+      "uniques": 1
+    },
+    {
+      "path": "/Metabuilder-Labs/tokenjam/graphs/contributors",
+      "title": "/graphs/contributors",
       "count": 1,
       "uniques": 1
     }
