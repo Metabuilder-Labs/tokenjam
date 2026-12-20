@@ -3653,7 +3653,7 @@ def _render_shipped(
                 f"[dim]{_rich_escape(where)}[/dim]{state}"
             )
         console.print(
-            "       [dim]Open one with [bold]tj session-story <session_id>[/bold], "
+            "       [dim]Open one with [bold]tj session-story --session <session_id>[/bold], "
             "or the Sessions view.[/dim]"
         )
     if finding.top_reworked:
