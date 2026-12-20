@@ -309,8 +309,8 @@ def _initial_push(config: TjConfig, path: Path) -> None:
         _restart_daemon_if_running(path, reason="pick up the cloud block", already_stopped=True)
     else:
         console.print(
-            "  The daemon forwards new sessions every "
-            f"{cloud_sync.SYNC_INTERVAL_MINUTES} minutes while [accent]tj serve[/accent] runs."
+            "  While it runs, the daemon ([accent]tj serve[/accent]) forwards new sessions every "
+            f"{cloud_sync.SYNC_INTERVAL_MINUTES} minutes."
         )
 
 

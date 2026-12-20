@@ -126,13 +126,13 @@ def print_hook_install(report: HookInstallReport, *, notes: bool) -> None:
         )
     console.print(
         "  Commits made from a plain shell while a Claude Code session is open "
-        "in this repo now carry a [bold]TokenJam-Session:[/bold] trailer, so "
-        "[accent]tj optimize shipped[/accent] joins them at deterministic confidence."
+        "in this repo now carry a [bold]TokenJam-Session:[/bold] trailer, so they "
+        "join their session at deterministic confidence in [accent]tj optimize shipped[/accent]."
     )
     if notes:
         console.print(
             "  Each such commit also gets its session's measured cost written to "
-            "[bold]refs/notes/tokenjam[/bold] when [accent]tj serve[/accent] is running."
+            "[bold]refs/notes/tokenjam[/bold] while the daemon ([accent]tj serve[/accent]) runs."
         )
 
 
@@ -141,7 +141,7 @@ def hook_summary_line(cwd: str) -> str:
     trailer hook in the repo the command ran from."""
     loc = resolve_hooks_location(cwd)
     if loc is None:
-        return "Commit hook: not a git repository here (run tj init --hooks inside a repo)"
+        return "Commit hook: not a git repository here (inside a repo, run tj init --hooks)"
     states = hook_states(loc.hooks_dir)
     trailer = states["prepare-commit-msg"]
     note = states["post-commit"]
