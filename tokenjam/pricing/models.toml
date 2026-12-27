@@ -689,6 +689,29 @@ output_per_mtok = 15.00
 input_per_mtok = 0.50
 output_per_mtok = 1.50
 
+# Mistral 5 public preview (2026-12-17): standard global API rates.
+# https://docs.mistral.ai/resources/release-notes/2026-12-17-mistral-5-nano-and-flash-public-preview/
+# https://docs.mistral.ai/inference/pricing?currency=usd
+[mistral.mistral-5-nano]
+input_per_mtok = 0.105
+output_per_mtok = 0.30
+cache_read_per_mtok = 0.0125
+
+[mistral.mistral-5-0-nano]
+input_per_mtok = 0.105
+output_per_mtok = 0.30
+cache_read_per_mtok = 0.0125
+
+[mistral.mistral-5-flash]
+input_per_mtok = 0.21
+output_per_mtok = 0.60
+cache_read_per_mtok = 0.025
+
+[mistral.mistral-5-0-flash]
+input_per_mtok = 0.21
+output_per_mtok = 0.60
+cache_read_per_mtok = 0.025
+
 [deepseek.deepseek-chat]
 input_per_mtok = 0.14
 output_per_mtok = 0.28
