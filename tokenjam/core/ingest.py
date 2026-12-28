@@ -423,12 +423,18 @@ class IngestPipeline:
                 try:
                     self.drift_detector.on_session_end(span.agent_id, session)
                 except Exception as exc:
-                    logger.warning("DriftDetector hook failed: %s", exc)
+                    from tokenjam.core.db import handle_if_fatal
+
+                    if not handle_if_fatal(exc, what="DriftDetector hook"):
+                        logger.warning("DriftDetector hook failed: %s", exc)
             if self.alert_engine:
                 try:
                     self.alert_engine.evaluate_session_end(session)
                 except Exception as exc:
-                    logger.warning("AlertEngine session-end hook failed: %s", exc)
+                    from tokenjam.core.db import handle_if_fatal
+
+                    if not handle_if_fatal(exc, what="AlertEngine session-end hook"):
+                        logger.warning("AlertEngine session-end hook failed: %s", exc)
         elif session is not None:
             # Any other span is ongoing activity. Streaming telemetry (the logs
             # path) never sends an explicit end event, so a session that keeps
@@ -534,7 +540,10 @@ class IngestPipeline:
                 span.cache_tokens or 0, span.cache_write_tokens or 0,
             )
         except Exception as exc:  # never let the guard break the ingest
-            logger.warning("duplicate-observation check skipped: %s", exc)
+            from tokenjam.core.db import handle_if_fatal
+
+            if not handle_if_fatal(exc, what="duplicate-observation check"):
+                logger.warning("duplicate-observation check skipped: %s", exc)
             return False
         if not stored:
             return False
@@ -576,7 +585,10 @@ class IngestPipeline:
         try:
             self._other_source_seen = has_spans_from_another_source(conn, own_source)
         except Exception as exc:  # never let the guard break the ingest
-            logger.warning("duplicate-observation probe skipped: %s", exc)
+            from tokenjam.core.db import handle_if_fatal
+
+            if not handle_if_fatal(exc, what="duplicate-observation probe"):
+                logger.warning("duplicate-observation probe skipped: %s", exc)
             self._other_source_seen = False
         self._other_source_checked_at = now
         return bool(self._other_source_seen)
@@ -858,7 +870,10 @@ class IngestPipeline:
             try:
                 self.cost_engine.process_span(span)
             except Exception as exc:
-                logger.warning("CostEngine hook failed: %s", exc)
+                from tokenjam.core.db import handle_if_fatal
+
+                if not handle_if_fatal(exc, what="CostEngine hook"):
+                    logger.warning("CostEngine hook failed: %s", exc)
 
         # Default OFF: a config without async_hooks set runs hooks inline on the
         # ingest thread, identical to the pre-async synchronous behavior.
@@ -873,13 +888,19 @@ class IngestPipeline:
             try:
                 self.alert_engine.evaluate(span)
             except Exception as exc:
-                logger.warning("AlertEngine hook failed: %s", exc)
+                from tokenjam.core.db import handle_if_fatal
+
+                if not handle_if_fatal(exc, what="AlertEngine hook"):
+                    logger.warning("AlertEngine hook failed: %s", exc)
 
         if self.schema_validator is not None:
             try:
                 self.schema_validator.validate(span)
             except Exception as exc:
-                logger.warning("SchemaValidator hook failed: %s", exc)
+                from tokenjam.core.db import handle_if_fatal
+
+                if not handle_if_fatal(exc, what="SchemaValidator hook"):
+                    logger.warning("SchemaValidator hook failed: %s", exc)
 
     def _enqueue_hook(self, span: NormalizedSpan) -> None:
         if self._hook_queue is None:
