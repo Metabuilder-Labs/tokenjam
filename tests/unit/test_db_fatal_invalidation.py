@@ -50,6 +50,7 @@ from tokenjam.core.db import (
 )
 from tokenjam.core.config import StorageConfig
 from tokenjam.utils.time_parse import utcnow
+from tests.factories import make_invoke_agent_span, make_llm_span
 
 
 @pytest.fixture(autouse=True)
@@ -473,6 +474,97 @@ def test_optimize_runner_does_not_absorb_a_fatal_as_one_analyzer_failing(backend
         "the runner must stop on a fatal, not keep running analyzers against a "
         f"database that is already dead (ran: {ran})"
     )
+
+
+# --- the ingest hooks -------------------------------------------------------
+
+def _pipeline_with_broken_step(backend, monkeypatch, step: str, error: Exception):
+    """A pipeline where one step raises ``error``.
+
+    For a fatal the connections are closed as well, so that every later query
+    fails like it does on an invalidated database.
+    """
+    from unittest.mock import MagicMock
+
+    from tokenjam.core.config import TjConfig
+    from tokenjam.core.ingest import IngestPipeline
+
+    def broken(*_args, **_kwargs):
+        if is_fatal_db_error(error):
+            backend._teardown_connections()
+        raise error
+
+    engines = {
+        name: MagicMock()
+        for name in ("cost_engine", "alert_engine", "drift_detector", "schema_validator")
+    }
+    owner, _, method = step.partition(".")
+    if owner in engines:
+        getattr(engines[owner], method).side_effect = broken
+    else:
+        monkeypatch.setattr(
+            "tokenjam.core.db.has_spans_from_another_source", lambda *a, **k: True
+        )
+        monkeypatch.setattr(f"tokenjam.core.db.{step}", broken)
+    return IngestPipeline(db=backend, config=TjConfig(version="1"), **engines)
+
+
+SESSION_END_HOOKS = [
+    "drift_detector.on_session_end",
+    "alert_engine.evaluate_session_end",
+]
+
+
+@pytest.mark.parametrize("step", SESSION_END_HOOKS)
+def test_session_end_hook_records_a_fatal(backend, monkeypatch, step):
+    import tokenjam.core.db as db_mod
+
+    # A successful recovery clears the record, so make the recovery fail.
+    monkeypatch.setattr(db_mod, "recover_invalidated_database", lambda: False)
+    pipeline = _pipeline_with_broken_step(
+        backend, monkeypatch, step, duckdb.FatalException("FATAL Error: simulated")
+    )
+    pipeline.process(make_invoke_agent_span(duration_ms=1000))
+    assert "FATAL Error: simulated" in (fatal_db_error() or "")
+
+
+@pytest.mark.parametrize("step", [
+    *SESSION_END_HOOKS,
+    "cost_engine.process_span",
+    "alert_engine.evaluate",
+    "schema_validator.validate",
+])
+def test_ingest_recovers_after_a_fatal_in_a_hook(backend, monkeypatch, step):
+    pipeline = _pipeline_with_broken_step(
+        backend, monkeypatch, step, duckdb.FatalException("FATAL Error: simulated")
+    )
+    pipeline.process(make_invoke_agent_span(duration_ms=1000))
+    assert backend.check_health() is True
+
+
+@pytest.mark.parametrize("step", [
+    "has_spans_from_another_source",
+    "stored_observations_of_call",
+])
+def test_duplicate_guard_recovers_from_a_fatal_and_keeps_the_span(
+    backend, monkeypatch, step
+):
+    """The guard runs before the write, so without a recovery the span is lost."""
+    pipeline = _pipeline_with_broken_step(
+        backend, monkeypatch, step, duckdb.FatalException("FATAL Error: simulated")
+    )
+    pipeline.process(make_llm_span(session_id="s1"))
+    assert backend.conn.execute("SELECT COUNT(*) FROM spans").fetchone() == (1,)
+
+
+@pytest.mark.parametrize("step", SESSION_END_HOOKS)
+def test_session_end_hook_still_only_logs_an_ordinary_error(
+    backend, monkeypatch, caplog, step
+):
+    pipeline = _pipeline_with_broken_step(backend, monkeypatch, step, ValueError("boom"))
+    pipeline.process(make_invoke_agent_span(duration_ms=1000))
+    assert "hook failed: boom" in caplog.text
+    assert fatal_db_error() is None
 
 
 # --- the health surface ----------------------------------------------------
