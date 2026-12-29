@@ -530,9 +530,10 @@ def test_cli_renders_quota_share_for_max_plan(db, monkeypatch):
         cli_main.cli, ["context", "--since", "30d"], catch_exceptions=False
     )
     assert result.exit_code == 0, result.output
-    # Quota framing: a "% of cycle tokens" share appears, not a raw dollar
-    # headline. (render path uses subscription mode for max_5x.)
-    assert "of cycle tokens" in result.output
+    # Quota framing: a quota-weighted "% of your quota" share appears, not a
+    # raw-token ratio or a dollar headline.
+    assert "of your quota" in result.output
+    assert "of cycle tokens" not in result.output
     assert "re-reading context" in result.output
     assert "schema.prisma" in result.output
     # #11: the cache-MISS named overhead line renders (session B pays a premium).
@@ -574,6 +575,120 @@ def test_cli_json_output(db, monkeypatch):
     assert all("inclusion_type" in r for r in payload["recurring"])
     assert payload["compact_candidates"][0]["session_id"] == "sess-a"
     assert payload["framing"]["pricing_mode"] == "subscription"
+
+
+def test_cli_renders_quota_weighted_shares_and_aggregate_reclaim(db, monkeypatch):
+    """Issue #593: `tj context` renders quota-weighted shares as its headline
+    percentages (never a raw token ratio as quota) and reports an aggregate-only
+    reclaim summary without naming individual ended sessions."""
+    _seed_multi_session(db)
+    config = _max_config(tool_inputs=True)
+    diag = compute_context_diagnostic(
+        db.conn, SINCE, UNTIL, tool_inputs_captured=True
+    )
+
+    import tokenjam.cli.main as cli_main
+
+    monkeypatch.setattr(cli_main, "load_config", lambda *a, **k: config)
+    monkeypatch.setattr(cli_main, "open_db", lambda *a, **k: db)
+    monkeypatch.setattr(
+        "tokenjam.core.framing.config_declared_plan", lambda c: "max_5x"
+    )
+
+    runner = CliRunner()
+    result = runner.invoke(
+        cli_main.cli, ["context", "--since", "30d"], catch_exceptions=False
+    )
+    assert result.exit_code == 0, result.output
+    out = result.output
+
+    # 1. Headline percentages are quota-weighted, not raw token ratios.
+    weighted_reread_pct = f"{diag.quota_weighted_reread_share * 100:.1f}%"
+    weighted_work_pct = f"{diag.quota_weighted_work_share * 100:.1f}%"
+    raw_reread_pct = f"{diag.reread_share * 100:.1f}%"
+    assert f"{weighted_reread_pct} of your quota" in out
+    assert f"{weighted_work_pct} went to net-new work" in out
+    assert f"{raw_reread_pct} of your tokens" not in out
+    assert f"{raw_reread_pct} of your quota" not in out
+    assert "of cycle tokens" not in out
+    if raw_reread_pct in out:
+        assert f"{raw_reread_pct} raw tokens" in out
+
+    # 2. Reclaim section is aggregate-only: no ended session id named, reports
+    # how many analyzed sessions crossed the threshold + share of re-read tokens
+    # + note that only the live session is actionable.
+    assert "sess-a" not in out
+    assert "1 of 3" in out
+    expected_compact_share = f"{diag.compact_candidate_reread_share * 100:.1f}%"
+    assert expected_compact_share in out
+    assert "live session" in out.lower()
+
+
+def test_compact_candidate_aggregate_is_uncapped_past_top_n(db, monkeypatch):
+    """Aggregate compact counts cover all qualifying sessions even when more
+    than TOP_N sessions cross the threshold, and round-trip through dict."""
+    from tokenjam.core.context_diagnostic import (
+        TOP_N,
+        diagnostic_from_dict,
+        diagnostic_to_dict,
+    )
+
+    total_heavy = TOP_N + 2
+    for i in range(total_heavy):
+        sid = f"heavy-sess-{i:02d}"
+        db.upsert_session(make_session(session_id=sid, plan_tier="max_5x"))
+        span = make_llm_span(
+            model="claude-opus-4-6",
+            input_tokens=4_000,
+            output_tokens=1_000,
+            cache_tokens=COMPACT_MIN_CACHE_TOKENS + 10_000,
+            cache_write_tokens=0,
+            cost_usd=2.0,
+            session_id=sid,
+        )
+        span.start_time = BASE
+        db.insert_span(span)
+
+    # One light session that does NOT cross the compact threshold.
+    db.upsert_session(make_session(session_id="light-sess", plan_tier="max_5x"))
+    light = make_llm_span(
+        model="claude-haiku-4-5",
+        input_tokens=5_000,
+        output_tokens=3_000,
+        cache_tokens=1_000,
+        cost_usd=0.1,
+        session_id="light-sess",
+    )
+    light.start_time = BASE
+    db.insert_span(light)
+
+    diag = compute_context_diagnostic(db.conn, SINCE, UNTIL)
+    assert len(diag.compact_candidates) == TOP_N
+    assert diag.compact_candidate_sessions == total_heavy
+    assert diag.compact_candidate_reread_tokens == total_heavy * (
+        COMPACT_MIN_CACHE_TOKENS + 10_000
+    )
+
+    roundtrip = diagnostic_from_dict(diagnostic_to_dict(diag))
+    assert roundtrip.compact_candidate_sessions == total_heavy
+    assert roundtrip.compact_candidate_reread_tokens == diag.compact_candidate_reread_tokens
+    assert roundtrip.compact_candidate_reread_share == pytest.approx(
+        diag.compact_candidate_reread_share
+    )
+
+    import tokenjam.cli.main as cli_main
+
+    monkeypatch.setattr(cli_main, "load_config", lambda *a, **k: _max_config(False))
+    monkeypatch.setattr(cli_main, "open_db", lambda *a, **k: db)
+    monkeypatch.setattr(
+        "tokenjam.core.framing.config_declared_plan", lambda c: "max_5x"
+    )
+    result = CliRunner().invoke(
+        cli_main.cli, ["context", "--since", "30d"], catch_exceptions=False
+    )
+    assert result.exit_code == 0, result.output
+    assert f"{total_heavy} of {total_heavy + 1}" in result.output
+    assert "heavy-sess-" not in result.output
 
 
 # --- Subagent accounting (#60) ----------------------------------------------

@@ -328,6 +328,10 @@ class ContextDiagnostic:
     heaviest_turns: list[TurnComposition] = field(default_factory=list)
     recurring: list[RecurringInclusion] = field(default_factory=list)
     compact_candidates: list[CompactCandidate] = field(default_factory=list)
+    # Uncapped aggregates across ALL sessions that crossed the compact
+    # threshold (compact_candidates above is capped at TOP_N).
+    compact_candidate_sessions: int = 0
+    compact_candidate_reread_tokens: int = 0
     # Capture state — drives the "enable [capture] and re-run backfill" nudge.
     tool_inputs_captured: bool = False
     prompts_captured: bool = False
@@ -417,6 +421,20 @@ class ContextDiagnostic:
             + self.total_output_tokens * OUTPUT_QUOTA_WEIGHT
         )
         return weighted_work / total
+
+    @property
+    def quota_weighted_cache_miss_share(self) -> float:
+        """Cache-miss's share of the window's QUOTA-weighted tokens."""
+        total = self.total_quota_weighted_tokens
+        return (self.total_cache_miss_tokens / total) if total else 0.0
+
+    @property
+    def compact_candidate_reread_share(self) -> float:
+        """Share of the window's re-read tokens in compact-threshold sessions."""
+        return (
+            self.compact_candidate_reread_tokens / self.total_reread_tokens
+            if self.total_reread_tokens else 0.0
+        )
 
     @property
     def subagent_accounting_partial(self) -> bool:
@@ -590,7 +608,12 @@ def compute_context_diagnostic(
         turns, key=lambda t: t.reread_tokens, reverse=True
     )[:TOP_N]
 
-    result.compact_candidates = _compact_candidates(turns)
+    all_compact = _compact_candidates(turns, limit=None)
+    result.compact_candidate_sessions = len(all_compact)
+    result.compact_candidate_reread_tokens = sum(
+        c.reread_tokens for c in all_compact
+    )
+    result.compact_candidates = all_compact[:TOP_N]
     result.recurring = _recurring_inclusions(
         conn,
         since,
@@ -851,7 +874,9 @@ def _apply_subagent_accounting(
         )
 
 
-def _compact_candidates(turns: list[TurnComposition]) -> list[CompactCandidate]:
+def _compact_candidates(
+    turns: list[TurnComposition], *, limit: int | None = TOP_N,
+) -> list[CompactCandidate]:
     """Sessions whose accumulated re-reading clears the compact thresholds."""
     by_session: dict[str, list[TurnComposition]] = defaultdict(list)
     for t in turns:
@@ -873,7 +898,7 @@ def _compact_candidates(turns: list[TurnComposition]) -> list[CompactCandidate]:
                 )
             )
     candidates.sort(key=lambda c: c.reread_tokens, reverse=True)
-    return candidates[:TOP_N]
+    return candidates[:limit] if limit is not None else candidates
 
 
 def _recurring_inclusions(
@@ -1116,6 +1141,18 @@ def diagnostic_from_dict(payload: dict[str, Any]) -> ContextDiagnostic:
         )
         for c in payload.get("compact_candidates", []) or []
     ]
+    raw_compact_sessions = payload.get("compact_candidate_sessions")
+    diag.compact_candidate_sessions = (
+        int(raw_compact_sessions)
+        if raw_compact_sessions is not None
+        else len(diag.compact_candidates)
+    )
+    raw_compact_reread = payload.get("compact_candidate_reread_tokens")
+    diag.compact_candidate_reread_tokens = (
+        int(raw_compact_reread)
+        if raw_compact_reread is not None
+        else sum(c.reread_tokens for c in diag.compact_candidates)
+    )
     return diag
 
 
@@ -1154,6 +1191,9 @@ def diagnostic_to_dict(diag: ContextDiagnostic) -> dict[str, Any]:
         "total_quota_weighted_tokens": round(diag.total_quota_weighted_tokens, 2),
         "quota_weighted_reread_share": round(diag.quota_weighted_reread_share, 4),
         "quota_weighted_work_share": round(diag.quota_weighted_work_share, 4),
+        "quota_weighted_cache_miss_share": round(
+            diag.quota_weighted_cache_miss_share, 4
+        ),
         "total_cost_usd": round(diag.total_cost_usd, 6),
         "heaviest_turns": [
             {
@@ -1191,6 +1231,11 @@ def diagnostic_to_dict(diag: ContextDiagnostic) -> dict[str, Any]:
             }
             for c in diag.compact_candidates
         ],
+        "compact_candidate_sessions": diag.compact_candidate_sessions,
+        "compact_candidate_reread_tokens": diag.compact_candidate_reread_tokens,
+        "compact_candidate_reread_share": round(
+            diag.compact_candidate_reread_share, 4
+        ),
         "tool_inputs_captured": diag.tool_inputs_captured,
         "prompts_captured": diag.prompts_captured,
         "tool_outputs_captured": diag.tool_outputs_captured,
