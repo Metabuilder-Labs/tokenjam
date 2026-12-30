@@ -174,7 +174,8 @@ def test_card_is_quota_native_for_subscription_no_dollar_spend_brag(db):
     result = _invoke(db, _config("max_5x"))
     assert result.exit_code == 0, result.output
     out = result.output
-    assert "% of cycle tokens" in out
+    assert "of your quota" in out
+    assert "% of cycle tokens" not in out
     # No dollar figure anywhere on a subscription card.
     assert "$" not in out
     assert "Implied API value" not in out
@@ -256,10 +257,12 @@ def test_json_emits_composition_shares_not_spend_tier(db):
     result = _invoke(db, _config("max_5x"), "--json")
     assert result.exit_code == 0, result.output
     payload = json.loads(result.output)
-    # The JSON is composition-shaped: overhead/work shares + token totals.
+    # The JSON is composition-shaped: quota-weighted overhead/work shares +
+    # explicit raw token shares + token totals.
     assert "overhead_share" in payload
     assert "work_share" in payload
-    assert payload["overhead_share"] > 0.80
+    assert payload["overhead_share"] == pytest.approx(25_000 / 34_000, abs=1e-4)
+    assert payload["overhead_share"] < payload["raw_reread_share"]
     assert payload["total_reread_tokens"] > payload["total_work_tokens"]
     # Quota-native: pricing mode reflects the subscription plan.
     assert payload["pricing_mode"] == "subscription"
@@ -275,6 +278,161 @@ def test_json_weekly_flag_round_trips(db):
     assert result.exit_code == 0, result.output
     payload = json.loads(result.output)
     assert payload["weekly"] is True
+
+
+def test_card_uses_quota_weighted_shares_and_aggregate_reclaim(db):
+    """Issue #593: `tj tokenmaxx` leads with quota-weighted shares (not raw
+    token ratios), classifies the tier on the weighted share, and never names
+    ended sessions in its reclaim line."""
+    from tokenjam.core.context_diagnostic import compute_context_diagnostic
+
+    _seed_overhead_heavy(db, plan_tier="max_5x")
+    diag = compute_context_diagnostic(
+        db.conn, BASE - timedelta(days=1), utcnow() + timedelta(days=1)
+    )
+
+    result = _invoke(db, _config("max_5x"))
+    assert result.exit_code == 0, result.output
+    out = result.output
+
+    weighted_reread_pct = f"{diag.quota_weighted_reread_share * 100:.1f}%"
+    weighted_work_pct = f"{diag.quota_weighted_work_share * 100:.1f}%"
+    raw_reread_pct = f"{diag.reread_share * 100:.1f}%"
+
+    assert f"{weighted_reread_pct} of your quota" in out
+    assert f"{weighted_work_pct} did real work" in out
+    assert "% of cycle tokens" not in out
+    assert f"{raw_reread_pct} of your quota" not in out
+    if raw_reread_pct in out:
+        assert f"{raw_reread_pct} raw tokens" in out
+
+    # Aggregate-only reclaim note; never names an ended session id.
+    assert "sess-a" not in out
+    assert "1 of 1" in out
+    assert "live session" in out.lower()
+
+    # JSON matches the weighted shares and classifies on them.
+    json_res = _invoke(db, _config("max_5x"), "--json")
+    assert json_res.exit_code == 0, json_res.output
+    payload = json.loads(json_res.output)
+    assert payload["overhead_share"] == round(diag.quota_weighted_reread_share, 4)
+    assert payload["work_share"] == round(diag.quota_weighted_work_share, 4)
+    assert payload["raw_reread_share"] == round(diag.reread_share, 4)
+    assert payload["overhead_share"] < payload["raw_reread_share"]
+    assert payload["tier"] == _classify(diag.quota_weighted_reread_share).label
+
+
+def test_card_action_line_uses_uncapped_compact_session_count(db):
+    """More than TOP_N compactable sessions still report the full uncapped
+    aggregate count in `tj tokenmaxx` without naming any session IDs."""
+    from tokenjam.core.context_diagnostic import COMPACT_MIN_CACHE_TOKENS, TOP_N
+
+    total_heavy = TOP_N + 2
+    for i in range(total_heavy):
+        sid = f"heavy-tm-{i:02d}"
+        db.upsert_session(make_session(session_id=sid, plan_tier="max_5x"))
+        span = make_llm_span(
+            model="claude-opus-4-6",
+            input_tokens=4_000,
+            output_tokens=1_000,
+            cache_tokens=COMPACT_MIN_CACHE_TOKENS + 10_000,
+            cache_write_tokens=0,
+            cost_usd=2.0,
+            session_id=sid,
+        )
+        span.start_time = BASE
+        db.insert_span(span)
+
+    result = _invoke(db, _config("max_5x"))
+    assert result.exit_code == 0, result.output
+    assert f"{total_heavy} of {total_heavy}" in result.output
+    assert "heavy-tm-" not in result.output
+
+
+def test_codex_gpt55_uses_model_aware_6x_output_weight_and_tier(db):
+    """Codex / OpenAI `gpt-5.5` uses its 6x output/input pricing ratio rather
+    than Claude's 5x weight, preventing overstated overhead and tier drift."""
+    db.upsert_session(make_session(session_id="codex-1", plan_tier="api"))
+    span = make_llm_span(
+        model="gpt-5.5",
+        provider="openai",
+        billing_account="openai",
+        input_tokens=1_000,
+        output_tokens=1_500,
+        cache_tokens=200_000,
+        cache_write_tokens=0,
+        cost_usd=1.0,
+        session_id="codex-1",
+    )
+    span.start_time = BASE
+    db.insert_span(span)
+
+    # At Claude's 5x weight: 20,000 / (20,000 + 1,000 + 7,500) = 70.18% -> ContextHeavy.
+    # At gpt-5.5's 6x weight: 20,000 / (20,000 + 1,000 + 9,000) = 66.67% -> SteadyState.
+    result = _invoke(db, _config("api"), "--json")
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.output)
+    assert payload["overhead_share"] == pytest.approx(20_000 / 30_000, abs=1e-4)
+    assert payload["work_share"] == pytest.approx(10_000 / 30_000, abs=1e-4)
+    assert payload["tier"] == "SteadyState"
+
+
+def test_partial_compact_totals_from_older_daemon_marked_in_card(db, monkeypatch):
+    """When an older `tj serve` returns a TOP_N-capped list without aggregate
+    compact totals, `tj tokenmaxx` marks the count partial and suggests restart."""
+    import tokenjam.cli.cmd_tokenmaxx as cmd_tokenmaxx_mod
+    from tokenjam.core.context_diagnostic import (
+        COMPACT_MIN_CACHE_TOKENS,
+        TOP_N,
+        compute_context_diagnostic,
+        diagnostic_from_dict,
+        diagnostic_to_dict,
+    )
+    from tokenjam.core.framing import Framing
+
+    total_heavy = TOP_N + 2
+    for i in range(total_heavy):
+        sid = f"legacy-tm-{i:02d}"
+        db.upsert_session(make_session(session_id=sid, plan_tier="max_5x"))
+        span = make_llm_span(
+            model="claude-opus-4-6",
+            input_tokens=4_000,
+            output_tokens=1_000,
+            cache_tokens=COMPACT_MIN_CACHE_TOKENS + 10_000,
+            cost_usd=2.0,
+            session_id=sid,
+        )
+        span.start_time = BASE
+        db.insert_span(span)
+
+    diag = compute_context_diagnostic(
+        db.conn, BASE - timedelta(days=1), utcnow() + timedelta(days=1)
+    )
+    legacy_payload = diagnostic_to_dict(diag)
+    legacy_payload.pop("compact_candidate_sessions")
+    legacy_payload.pop("compact_candidate_reread_tokens")
+    legacy_payload.pop("compact_candidate_totals_partial")
+    partial_diag = diagnostic_from_dict(legacy_payload)
+
+    class _LegacyAccess:
+        def context_diagnostic(self, *, since, agent_id=None):
+            return partial_diag, Framing(
+                plan_tier="max_5x", pricing_mode="subscription",
+                plan_label="Claude Max 5x",
+            )
+
+    monkeypatch.setattr(
+        cmd_tokenmaxx_mod, "resolve_data_access", lambda _ctx: _LegacyAccess()
+    )
+
+    text_res = _invoke(db, _config("max_5x"))
+    assert text_res.exit_code == 0, text_res.output
+    assert f"{TOP_N}+ of {total_heavy}" in text_res.output
+    assert "restart `tj serve`" in text_res.output
+
+    json_res = _invoke(db, _config("max_5x"), "--json")
+    assert json_res.exit_code == 0, json_res.output
+    assert json.loads(json_res.output)["compact_candidate_totals_partial"] is True
 
 
 # ───────────────────────────── error paths ────────────────────────────────

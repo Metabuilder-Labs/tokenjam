@@ -148,6 +148,45 @@ DELEGATION_TOOL_NAME = "task"
 CACHE_READ_QUOTA_WEIGHT = 0.1
 OUTPUT_QUOTA_WEIGHT = 5.0
 
+
+def quota_weights_for_model(
+    provider: str | None,
+    model: str,
+    *,
+    at: datetime | None = None,
+) -> tuple[float, float]:
+    """Return ``(cache_read_weight, output_weight)`` relative to base input.
+
+    Derives the ratios from the pricing table for ``(provider, model)`` so
+    non-Claude models (e.g. OpenAI/Codex ``gpt-5.5`` at 6x output or
+    ``gpt-5.3-codex`` at 8x output) and newer Claude models with lower
+    cache-read multipliers use their own rates rather than Claude's fixed
+    ``0.1x`` / ``5.0x`` defaults. Falls back to ``(CACHE_READ_QUOTA_WEIGHT,
+    OUTPUT_QUOTA_WEIGHT)`` when a model is absent, has a zero input rate, or
+    omits a cache-read rate.
+    """
+    from tokenjam.core.pricing import get_rates, provider_for_model
+
+    resolved_provider = (
+        provider
+        if provider and provider != "unknown"
+        else (provider_for_model(model) or "")
+    )
+    rates = get_rates(resolved_provider, model, at=at)
+    if rates is None and resolved_provider:
+        inferred = provider_for_model(model)
+        if inferred and inferred != resolved_provider:
+            rates = get_rates(inferred, model, at=at)
+    if rates is None or rates.input_per_mtok <= 0:
+        return CACHE_READ_QUOTA_WEIGHT, OUTPUT_QUOTA_WEIGHT
+    cache_read_weight = (
+        rates.cache_read_per_mtok / rates.input_per_mtok
+        if rates.cache_read_specified
+        else CACHE_READ_QUOTA_WEIGHT
+    )
+    output_weight = rates.output_per_mtok / rates.input_per_mtok
+    return cache_read_weight, output_weight
+
 # A re-read share at or above this fraction is "context-heavy" and worth a
 # compact / restructure look. Calibrated against the community signal that
 # steady-state CC turns can run well above this once history + CLAUDE.md grow.
@@ -251,34 +290,35 @@ class TurnComposition:
 
     @property
     def quota_weighted_tokens(self) -> float:
-        """This turn's tokens weighted by quota cost, not raw count (#119).
+        """This turn's tokens weighted by model-aware quota cost, not raw count (#119).
 
-        Cache reads count for ``CACHE_READ_QUOTA_WEIGHT`` of a base token;
-        output counts for ``OUTPUT_QUOTA_WEIGHT``. See the constants' docstring
-        for the pricing-table provenance.
-
-        Not consumed by any renderer yet — quickstart uses the window-level
-        ``ContextDiagnostic.quota_weighted_reread_share`` below. This per-turn
-        variant is deliberate groundwork for #122 (tj context / tj tokenmaxx
-        switching their own headlines to quota-weighted shares). Do not remove
-        as unused.
+        Uses :func:`quota_weights_for_model` to weight cache reads and output
+        relative to base input for this turn's model, falling back to
+        ``CACHE_READ_QUOTA_WEIGHT`` / ``OUTPUT_QUOTA_WEIGHT`` for unknown models.
         """
+        cache_w, out_w = quota_weights_for_model(
+            self.provider, self.model, at=self.start_time,
+        )
         return (
-            self.reread_tokens * CACHE_READ_QUOTA_WEIGHT
+            self.reread_tokens * cache_w
             + self.new_input_tokens
-            + self.output_tokens * OUTPUT_QUOTA_WEIGHT
+            + self.output_tokens * out_w
             + self.cache_write_tokens
         )
 
     @property
     def quota_weighted_reread_share(self) -> float:
-        """Re-read's share of this turn's QUOTA-weighted tokens, not raw count.
-
-        Groundwork for #122, same as ``quota_weighted_tokens`` above — not
-        consumed by any renderer yet. Do not remove as unused.
-        """
-        total = self.quota_weighted_tokens
-        return (self.reread_tokens * CACHE_READ_QUOTA_WEIGHT / total) if total else 0.0
+        """Re-read's share of this turn's QUOTA-weighted tokens, not raw count."""
+        cache_w, out_w = quota_weights_for_model(
+            self.provider, self.model, at=self.start_time,
+        )
+        total = (
+            self.reread_tokens * cache_w
+            + self.new_input_tokens
+            + self.output_tokens * out_w
+            + self.cache_write_tokens
+        )
+        return (self.reread_tokens * cache_w / total) if total else 0.0
 
 
 @dataclass
@@ -328,6 +368,15 @@ class ContextDiagnostic:
     heaviest_turns: list[TurnComposition] = field(default_factory=list)
     recurring: list[RecurringInclusion] = field(default_factory=list)
     compact_candidates: list[CompactCandidate] = field(default_factory=list)
+    # Uncapped aggregates across ALL sessions that crossed the compact
+    # threshold (compact_candidates above is capped at TOP_N).
+    compact_candidate_sessions: int = 0
+    compact_candidate_reread_tokens: int = 0
+    compact_candidate_totals_partial: bool = False
+    # Per-turn model-weighted token totals (None falls back to fixed Claude
+    # constants for manually-constructed diagnostics or older daemon payloads).
+    weighted_reread_tokens: float | None = None
+    weighted_output_tokens: float | None = None
     # Capture state — drives the "enable [capture] and re-run backfill" nudge.
     tool_inputs_captured: bool = False
     prompts_captured: bool = False
@@ -378,17 +427,33 @@ class ContextDiagnostic:
         return (self.total_cache_miss_tokens / total) if total else 0.0
 
     @property
-    def total_quota_weighted_tokens(self) -> float:
-        """Window tokens weighted by quota cost, not raw count (#119).
+    def _effective_weighted_reread(self) -> float:
+        return (
+            self.weighted_reread_tokens
+            if self.weighted_reread_tokens is not None
+            else self.total_reread_tokens * CACHE_READ_QUOTA_WEIGHT
+        )
 
-        Cache reads count for ``CACHE_READ_QUOTA_WEIGHT`` of a base token;
-        output counts for ``OUTPUT_QUOTA_WEIGHT``. See the constants' docstring
-        for the pricing-table provenance.
+    @property
+    def _effective_weighted_output(self) -> float:
+        return (
+            self.weighted_output_tokens
+            if self.weighted_output_tokens is not None
+            else self.total_output_tokens * OUTPUT_QUOTA_WEIGHT
+        )
+
+    @property
+    def total_quota_weighted_tokens(self) -> float:
+        """Window tokens weighted by model-aware quota cost, not raw count (#119).
+
+        Uses per-turn pricing-table ratios (``weighted_reread_tokens`` /
+        ``weighted_output_tokens``) when computed, falling back to
+        ``CACHE_READ_QUOTA_WEIGHT`` / ``OUTPUT_QUOTA_WEIGHT`` when absent.
         """
         return (
-            self.total_reread_tokens * CACHE_READ_QUOTA_WEIGHT
+            self._effective_weighted_reread
             + self.total_new_input_tokens
-            + self.total_output_tokens * OUTPUT_QUOTA_WEIGHT
+            + self._effective_weighted_output
             + self.total_cache_write_tokens
         )
 
@@ -401,10 +466,7 @@ class ContextDiagnostic:
         token. This property is what the "% of your quota" headline should read.
         """
         total = self.total_quota_weighted_tokens
-        return (
-            (self.total_reread_tokens * CACHE_READ_QUOTA_WEIGHT / total)
-            if total else 0.0
-        )
+        return (self._effective_weighted_reread / total) if total else 0.0
 
     @property
     def quota_weighted_work_share(self) -> float:
@@ -413,10 +475,23 @@ class ContextDiagnostic:
         if not total:
             return 0.0
         weighted_work = (
-            self.total_new_input_tokens
-            + self.total_output_tokens * OUTPUT_QUOTA_WEIGHT
+            self.total_new_input_tokens + self._effective_weighted_output
         )
         return weighted_work / total
+
+    @property
+    def quota_weighted_cache_miss_share(self) -> float:
+        """Cache-miss's share of the window's QUOTA-weighted tokens."""
+        total = self.total_quota_weighted_tokens
+        return (self.total_cache_miss_tokens / total) if total else 0.0
+
+    @property
+    def compact_candidate_reread_share(self) -> float:
+        """Share of the window's re-read tokens in compact-threshold sessions."""
+        return (
+            self.compact_candidate_reread_tokens / self.total_reread_tokens
+            if self.total_reread_tokens else 0.0
+        )
 
     @property
     def subagent_accounting_partial(self) -> bool:
@@ -585,12 +660,27 @@ def compute_context_diagnostic(
     result.total_output_tokens = sum(t.output_tokens for t in turns)
     result.total_cache_write_tokens = sum(t.cache_write_tokens for t in turns)
     result.total_cost_usd = round(sum(t.cost_usd for t in turns), 8)
+    weighted_reread = 0.0
+    weighted_output = 0.0
+    for t in turns:
+        cache_w, out_w = quota_weights_for_model(
+            t.provider, t.model, at=t.start_time,
+        )
+        weighted_reread += t.reread_tokens * cache_w
+        weighted_output += t.output_tokens * out_w
+    result.weighted_reread_tokens = weighted_reread
+    result.weighted_output_tokens = weighted_output
 
     result.heaviest_turns = sorted(
         turns, key=lambda t: t.reread_tokens, reverse=True
     )[:TOP_N]
 
-    result.compact_candidates = _compact_candidates(turns)
+    all_compact = _compact_candidates(turns, limit=None)
+    result.compact_candidate_sessions = len(all_compact)
+    result.compact_candidate_reread_tokens = sum(
+        c.reread_tokens for c in all_compact
+    )
+    result.compact_candidates = all_compact[:TOP_N]
     result.recurring = _recurring_inclusions(
         conn,
         since,
@@ -851,7 +941,9 @@ def _apply_subagent_accounting(
         )
 
 
-def _compact_candidates(turns: list[TurnComposition]) -> list[CompactCandidate]:
+def _compact_candidates(
+    turns: list[TurnComposition], *, limit: int | None = TOP_N,
+) -> list[CompactCandidate]:
     """Sessions whose accumulated re-reading clears the compact thresholds."""
     by_session: dict[str, list[TurnComposition]] = defaultdict(list)
     for t in turns:
@@ -873,7 +965,7 @@ def _compact_candidates(turns: list[TurnComposition]) -> list[CompactCandidate]:
                 )
             )
     candidates.sort(key=lambda c: c.reread_tokens, reverse=True)
-    return candidates[:TOP_N]
+    return candidates[:limit] if limit is not None else candidates
 
 
 def _recurring_inclusions(
@@ -1116,6 +1208,30 @@ def diagnostic_from_dict(payload: dict[str, Any]) -> ContextDiagnostic:
         )
         for c in payload.get("compact_candidates", []) or []
     ]
+    raw_compact_sessions = payload.get("compact_candidate_sessions")
+    diag.compact_candidate_sessions = (
+        int(raw_compact_sessions)
+        if raw_compact_sessions is not None
+        else len(diag.compact_candidates)
+    )
+    raw_compact_reread = payload.get("compact_candidate_reread_tokens")
+    diag.compact_candidate_reread_tokens = (
+        int(raw_compact_reread)
+        if raw_compact_reread is not None
+        else sum(c.reread_tokens for c in diag.compact_candidates)
+    )
+    missing_compact_totals = (
+        raw_compact_sessions is None or raw_compact_reread is None
+    )
+    diag.compact_candidate_totals_partial = bool(
+        payload.get("compact_candidate_totals_partial", False)
+    ) or (missing_compact_totals and len(diag.compact_candidates) >= TOP_N)
+    raw_weighted_reread = payload.get("weighted_reread_tokens")
+    if raw_weighted_reread is not None:
+        diag.weighted_reread_tokens = float(raw_weighted_reread)
+    raw_weighted_output = payload.get("weighted_output_tokens")
+    if raw_weighted_output is not None:
+        diag.weighted_output_tokens = float(raw_weighted_output)
     return diag
 
 
@@ -1150,10 +1266,15 @@ def diagnostic_to_dict(diag: ContextDiagnostic) -> dict[str, Any]:
         "reread_share": round(diag.reread_share, 4),
         "cache_miss_share": round(diag.cache_miss_share, 4),
         # Quota-weighted headline (#119) — cache reads discounted, output
-        # weighted heavier, per the pricing-table ratios cited on the constants.
+        # weighted heavier, per model pricing-table ratios.
+        "weighted_reread_tokens": round(diag._effective_weighted_reread, 6),
+        "weighted_output_tokens": round(diag._effective_weighted_output, 6),
         "total_quota_weighted_tokens": round(diag.total_quota_weighted_tokens, 2),
         "quota_weighted_reread_share": round(diag.quota_weighted_reread_share, 4),
         "quota_weighted_work_share": round(diag.quota_weighted_work_share, 4),
+        "quota_weighted_cache_miss_share": round(
+            diag.quota_weighted_cache_miss_share, 4
+        ),
         "total_cost_usd": round(diag.total_cost_usd, 6),
         "heaviest_turns": [
             {
@@ -1191,6 +1312,12 @@ def diagnostic_to_dict(diag: ContextDiagnostic) -> dict[str, Any]:
             }
             for c in diag.compact_candidates
         ],
+        "compact_candidate_sessions": diag.compact_candidate_sessions,
+        "compact_candidate_reread_tokens": diag.compact_candidate_reread_tokens,
+        "compact_candidate_reread_share": round(
+            diag.compact_candidate_reread_share, 4
+        ),
+        "compact_candidate_totals_partial": diag.compact_candidate_totals_partial,
         "tool_inputs_captured": diag.tool_inputs_captured,
         "prompts_captured": diag.prompts_captured,
         "tool_outputs_captured": diag.tool_outputs_captured,

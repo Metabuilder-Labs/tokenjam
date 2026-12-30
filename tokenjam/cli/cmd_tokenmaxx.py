@@ -109,13 +109,14 @@ def cmd_tokenmaxx(ctx: click.Context, agent: str | None, since: str,
     data = resolve_data_access(ctx)
     diag, framing = data.context_diagnostic(since=since, agent_id=agent)
 
-    overhead_share = diag.reread_share
-    work_share = (
-        diag.total_work_tokens / diag.total_tokens if diag.total_tokens else 0.0
-    )
+    overhead_share = diag.quota_weighted_reread_share
+    work_share = diag.quota_weighted_work_share
     tier = _classify(overhead_share)
 
     if output_json:
+        raw_work_share = (
+            diag.total_work_tokens / diag.total_tokens if diag.total_tokens else 0.0
+        )
         click.echo(json.dumps({
             "since": since,
             "weekly": weekly,
@@ -123,9 +124,17 @@ def cmd_tokenmaxx(ctx: click.Context, agent: str | None, since: str,
             "turns": diag.turns,
             "overhead_share": round(overhead_share, 4),
             "work_share": round(work_share, 4),
+            "raw_reread_share": round(diag.reread_share, 4),
+            "raw_work_share": round(raw_work_share, 4),
             "total_reread_tokens": diag.total_reread_tokens,
             "total_work_tokens": diag.total_work_tokens,
             "total_tokens": diag.total_tokens,
+            "compact_candidate_sessions": diag.compact_candidate_sessions,
+            "compact_candidate_reread_tokens": diag.compact_candidate_reread_tokens,
+            "compact_candidate_reread_share": round(
+                diag.compact_candidate_reread_share, 4
+            ),
+            "compact_candidate_totals_partial": diag.compact_candidate_totals_partial,
             "tier": tier.label,
             "tier_emoji": tier.emoji,
             "tier_quip": tier.quip,
@@ -144,18 +153,8 @@ def cmd_tokenmaxx(ctx: click.Context, agent: str | None, since: str,
 
 # ───────────────────────────── helpers ────────────────────────────────────
 
-def _quota_share(tokens: int, framing: Framing) -> str:
-    """Render a token figure as a quota share on a subscription plan.
-
-    Mirrors ``cmd_context._quota_share``: subscription users see "X% of cycle
-    tokens" against the window total — the quota-native headline. API / local /
-    unknown users see the raw token count (dollars surfaced separately, if at
-    all).
-    """
-    total = framing.window_total_tokens
-    if framing.pricing_mode == "subscription" and total > 0:
-        return f"{100.0 * tokens / total:.1f}% of cycle tokens"
-    return f"{format_tokens(tokens)} tokens"
+def _pct(value: float) -> str:
+    return f"{value * 100:.1f}%"
 
 
 # ───────────────────────────── rendering ──────────────────────────────────
@@ -196,27 +195,31 @@ def _render(
 
     quip_text = _highlight_commands(tier.quip)
 
-    # ── Composition block — overhead vs real work, quota-framed. ──
-    # Each share is stated ONCE, with its token count folded into the prose
-    # (subscription → "X% of cycle tokens" via _quota_share; else raw share).
-    # The parenthetical carries the measured token counts the old separate
-    # breakdown block used to duplicate (#672).
+    # ── Composition block — overhead vs real work, quota-weighted. ──
+    # Headline percentages are quota-weighted (cache reads discounted, output
+    # weighted heavier); raw token-count shares appear only inside the dim
+    # parenthetical under an explicit "raw tokens" label.
+    raw_work_share = (
+        diag.total_work_tokens / diag.total_tokens if diag.total_tokens else 0.0
+    )
     body = Text()
-    body.append(_quota_share(diag.total_reread_tokens, framing), style="bold red")
-    body.append(" went to ")
+    body.append(f"{_pct(overhead_share)} ", style="bold red")
+    body.append("of your quota went to ")
     body.append("overhead", style="bold")
     body.append(
         f" — re-reading history, CLAUDE.md, tool output "
-        f"({format_tokens(diag.total_reread_tokens)} cache reads).",
+        f"({format_tokens(diag.total_reread_tokens)} cache reads, "
+        f"{_pct(diag.reread_share)} raw tokens).",
         style="dim",
     )
     body.append("\n")
-    body.append(_quota_share(diag.total_work_tokens, framing), style="bold green")
-    body.append(" did ")
+    body.append(f"{_pct(work_share)} ", style="bold green")
+    body.append("did ")
     body.append("real work", style="bold")
     body.append(
         f" — uncached input + output "
-        f"({format_tokens(diag.total_work_tokens)} tokens).",
+        f"({format_tokens(diag.total_work_tokens)} tokens, "
+        f"{_pct(raw_work_share)} raw tokens).",
         style="dim",
     )
     body.append(
@@ -231,22 +234,33 @@ def _render(
         body.append(f"${diag.total_cost_usd:,.2f}", style="bold")
         body.append(" over the window (calibration only)", style="dim")
 
-    # ── Action line — what you can reclaim, never a guaranteed saving. ──
+    # ── Action line — aggregate-only reclaim summary, never a guaranteed saving. ──
     action = Text("💡 ")
-    if diag.compact_candidates:
-        # Show the RECLAIMABLE figure — the overhead that actually sits in the
-        # compactable sessions — not the window-wide total. These sessions are a
-        # threshold-filtered, capped subset, so "that overhead" (the headline %)
-        # would overstate how much is here (Greptile, #672). This is a distinct,
-        # actionable number, not a restatement of the composition block above.
-        reclaimable = sum(c.reread_tokens for c in diag.compact_candidates)
-        action.append(_quota_share(reclaimable, framing), style="bold")
-        action.append(" sits in ")
-        action.append(f"{len(diag.compact_candidates)}", style="bold")
-        action.append(" compactable session"
-                      f"{'s' if len(diag.compact_candidates) != 1 else ''}. Run ")
+    n_compact = diag.compact_candidate_sessions
+    if n_compact > 0:
+        partial = diag.compact_candidate_totals_partial
+        count_label = f"{n_compact}+" if partial else f"{n_compact}"
+        share_label = (
+            f"≥{_pct(diag.compact_candidate_reread_share)}"
+            if partial else _pct(diag.compact_candidate_reread_share)
+        )
+        action.append(f"{count_label} of {diag.sessions}", style="bold")
+        action.append(
+            f" session{'s' if diag.sessions != 1 else ''} crossed the "
+            f"compact threshold ("
+        )
+        action.append(share_label, style="bold")
+        action.append(
+            " of re-read tokens; only your live session can be compacted). "
+            "Run "
+        )
         action.append("tj context", style="bold green")
         action.append(" to see where to reclaim it.")
+        if partial:
+            action.append(
+                " (Partial count — restart `tj serve` for full totals.)",
+                style="dim yellow",
+            )
     elif overhead_share >= 0.50:
         action.append("Run ")
         action.append("tj context", style="bold green")

@@ -121,8 +121,9 @@ def test_tokenmaxx_cli_json_through_serve(tmp_path, monkeypatch):
     payload = json.loads(result.output)
     assert payload["sessions"] == 4
     assert payload["turns"] == 4
-    # Reread-heavy seed → high overhead share.
-    assert payload["overhead_share"] > 0.9
+    # Reread-heavy seed → high quota-weighted overhead share (below raw share).
+    assert payload["overhead_share"] == round(12_000 / 13_500, 4)
+    assert payload["overhead_share"] < payload["raw_reread_share"]
     assert payload["pricing_mode"] == "subscription"
     db.close()
 

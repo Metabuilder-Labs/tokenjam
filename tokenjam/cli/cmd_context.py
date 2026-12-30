@@ -101,19 +101,6 @@ def _pct(value: float) -> str:
     return f"{value * 100:.1f}%"
 
 
-def _quota_share(tokens: int, framing: Framing) -> str:
-    """Render a token figure as a quota share when on a subscription plan.
-
-    Subscription users see "X% of cycle tokens" against the window total — the
-    quota-native headline the research calls for. API / unknown users see the
-    token count (dollars are surfaced separately as the secondary signal).
-    """
-    total = framing.window_total_tokens
-    if framing.pricing_mode == "subscription" and total > 0:
-        return f"{100.0 * tokens / total:.1f}% of cycle tokens"
-    return f"{format_tokens(tokens)} tokens"
-
-
 def _render(diag: ContextDiagnostic, framing: Framing, *, since: str) -> None:
     from rich.align import Align
     from rich.console import Group
@@ -134,27 +121,33 @@ def _render(diag: ContextDiagnostic, framing: Framing, *, since: str) -> None:
     headline.append(f"  ·  {diag.sessions} sessions, {diag.turns} turns "
                     f"(last {since})", style="dim")
 
-    # Prose pair carries the token counts inline, so the Re-read / New-work
-    # percentages are stated exactly once (#673). Only the genuinely-new
-    # Cache-miss figure survives in the breakdown block below.
+    # Prose pair leads with quota-weighted shares (cache reads discounted,
+    # output weighted heavier); raw token-count ratios appear only inside the
+    # dim parenthetical under an explicit "raw tokens" label.
     reread = Text()
-    reread.append(f"{_pct(diag.reread_share)} ", style="bold")
-    reread.append("of your tokens went to ", style="")
+    reread.append(f"{_pct(diag.quota_weighted_reread_share)} ", style="bold")
+    reread.append("of your quota went to ", style="")
     reread.append("re-reading context", style="bold")
-    reread.append(f" — history, CLAUDE.md, tool output "
-                  f"({format_tokens(diag.total_reread_tokens)} cache reads)",
-                  style="dim")
+    reread.append(
+        f" — history, CLAUDE.md, tool output "
+        f"({format_tokens(diag.total_reread_tokens)} cache reads, "
+        f"{_pct(diag.reread_share)} raw tokens)",
+        style="dim",
+    )
 
     work = Text()
-    work_share = (
+    raw_work_share = (
         diag.total_work_tokens / diag.total_tokens if diag.total_tokens else 0.0
     )
-    work.append(f"{_pct(work_share)} ", style="bold")
+    work.append(f"{_pct(diag.quota_weighted_work_share)} ", style="bold")
     work.append("went to ", style="")
     work.append("net-new work", style="bold")
-    work.append(f" — uncached input + output "
-                f"({format_tokens(diag.total_work_tokens)} tokens)",
-                style="dim")
+    work.append(
+        f" — uncached input + output "
+        f"({format_tokens(diag.total_work_tokens)} tokens, "
+        f"{_pct(raw_work_share)} raw tokens)",
+        style="dim",
+    )
 
     breakdown = Text()
     # Named overhead source: prompt-cache MISS (cache-creation), #11 — the one
@@ -162,11 +155,15 @@ def _render(diag: ContextDiagnostic, framing: Framing, *, since: str) -> None:
     # default/zero-cache-write output stays clean.
     if diag.total_cache_miss_tokens > 0:
         breakdown.append("Cache-miss: ", style="dim")
-        breakdown.append(_quota_share(diag.total_cache_miss_tokens, framing),
-                         style="warn")
+        breakdown.append(
+            f"{_pct(diag.quota_weighted_cache_miss_share)} of your quota",
+            style="warn",
+        )
         breakdown.append(
             f"  ({format_tokens(diag.total_cache_miss_tokens)} cache writes, "
-            "billed at a premium)", style="dim")
+            f"{_pct(diag.cache_miss_share)} raw tokens, billed at a premium)",
+            style="dim",
+        )
 
     # Secondary: implied dollars for API users / calibration. Never headline.
     if framing.pricing_mode in ("api", "unknown") and diag.total_cost_usd > 0:
@@ -220,21 +217,41 @@ def _render(diag: ContextDiagnostic, framing: Framing, *, since: str) -> None:
             "  None recurring across enough sessions/turns yet.", style="dim",
         )))
 
-    # ── Compact candidates. ──
+    # ── Compact candidates (aggregate-only; never names ended sessions). ──
     sections.append(Text(""))
     comp_header = Text("Compact candidates", style="bold")
     sections.append(comp_header)
-    if diag.compact_candidates:
-        for c in diag.compact_candidates[:3]:
-            line = Text("  · ", style="dim")
-            line.append(f"session {c.session_id[:12]}", style="bold")
-            line.append(f"  {_pct(c.reread_share)} re-read, "
-                        f"{format_tokens(c.reread_tokens)} cache "
-                        f"({c.turns} turns)", style="dim")
-            sections.append(line)
+    n_compact = diag.compact_candidate_sessions
+    if n_compact > 0:
+        partial = diag.compact_candidate_totals_partial
+        count_label = f"{n_compact}+" if partial else f"{n_compact}"
+        share_label = (
+            f"≥{_pct(diag.compact_candidate_reread_share)}"
+            if partial else _pct(diag.compact_candidate_reread_share)
+        )
+        line = Text("  ")
+        line.append(f"{count_label} of {diag.sessions}", style="bold")
+        line.append(
+            f" analyzed session{'s' if diag.sessions != 1 else ''} "
+            f"crossed the compact threshold — "
+        )
+        line.append(share_label, style="bold")
+        line.append(
+            f" of this window's re-read tokens "
+            f"({format_tokens(diag.compact_candidate_reread_tokens)} cache reads).",
+            style="dim",
+        )
+        sections.append(line)
+        if partial:
+            sections.append(Align.left(Text(
+                "  Partial count from an older `tj serve` daemon — restart "
+                "`tj serve` for full totals.",
+                style="dim yellow",
+            )))
         sections.append(Align.left(Text(
-            "    → `/compact` mid-session (or start fresh) to reclaim that quota.",
-            style="green",
+            "  Past sessions cannot be compacted — only your current live "
+            "session is actionable (`/compact` mid-session or start fresh).",
+            style="dim",
         )))
     else:
         sections.append(Align.left(Text(
