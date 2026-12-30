@@ -223,19 +223,31 @@ def _render(diag: ContextDiagnostic, framing: Framing, *, since: str) -> None:
     sections.append(comp_header)
     n_compact = diag.compact_candidate_sessions
     if n_compact > 0:
+        partial = diag.compact_candidate_totals_partial
+        count_label = f"{n_compact}+" if partial else f"{n_compact}"
+        share_label = (
+            f"≥{_pct(diag.compact_candidate_reread_share)}"
+            if partial else _pct(diag.compact_candidate_reread_share)
+        )
         line = Text("  ")
-        line.append(f"{n_compact} of {diag.sessions}", style="bold")
+        line.append(f"{count_label} of {diag.sessions}", style="bold")
         line.append(
             f" analyzed session{'s' if diag.sessions != 1 else ''} "
             f"crossed the compact threshold — "
         )
-        line.append(_pct(diag.compact_candidate_reread_share), style="bold")
+        line.append(share_label, style="bold")
         line.append(
             f" of this window's re-read tokens "
             f"({format_tokens(diag.compact_candidate_reread_tokens)} cache reads).",
             style="dim",
         )
         sections.append(line)
+        if partial:
+            sections.append(Align.left(Text(
+                "  Partial count from an older `tj serve` daemon — restart "
+                "`tj serve` for full totals.",
+                style="dim yellow",
+            )))
         sections.append(Align.left(Text(
             "  Past sessions cannot be compacted — only your current live "
             "session is actionable (`/compact` mid-session or start fresh).",

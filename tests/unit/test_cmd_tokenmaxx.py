@@ -349,6 +349,92 @@ def test_card_action_line_uses_uncapped_compact_session_count(db):
     assert "heavy-tm-" not in result.output
 
 
+def test_codex_gpt55_uses_model_aware_6x_output_weight_and_tier(db):
+    """Codex / OpenAI `gpt-5.5` uses its 6x output/input pricing ratio rather
+    than Claude's 5x weight, preventing overstated overhead and tier drift."""
+    db.upsert_session(make_session(session_id="codex-1", plan_tier="api"))
+    span = make_llm_span(
+        model="gpt-5.5",
+        provider="openai",
+        billing_account="openai",
+        input_tokens=1_000,
+        output_tokens=1_500,
+        cache_tokens=200_000,
+        cache_write_tokens=0,
+        cost_usd=1.0,
+        session_id="codex-1",
+    )
+    span.start_time = BASE
+    db.insert_span(span)
+
+    # At Claude's 5x weight: 20,000 / (20,000 + 1,000 + 7,500) = 70.18% -> ContextHeavy.
+    # At gpt-5.5's 6x weight: 20,000 / (20,000 + 1,000 + 9,000) = 66.67% -> SteadyState.
+    result = _invoke(db, _config("api"), "--json")
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.output)
+    assert payload["overhead_share"] == pytest.approx(20_000 / 30_000, abs=1e-4)
+    assert payload["work_share"] == pytest.approx(10_000 / 30_000, abs=1e-4)
+    assert payload["tier"] == "SteadyState"
+
+
+def test_partial_compact_totals_from_older_daemon_marked_in_card(db, monkeypatch):
+    """When an older `tj serve` returns a TOP_N-capped list without aggregate
+    compact totals, `tj tokenmaxx` marks the count partial and suggests restart."""
+    import tokenjam.cli.cmd_tokenmaxx as cmd_tokenmaxx_mod
+    from tokenjam.core.context_diagnostic import (
+        COMPACT_MIN_CACHE_TOKENS,
+        TOP_N,
+        compute_context_diagnostic,
+        diagnostic_from_dict,
+        diagnostic_to_dict,
+    )
+    from tokenjam.core.framing import Framing
+
+    total_heavy = TOP_N + 2
+    for i in range(total_heavy):
+        sid = f"legacy-tm-{i:02d}"
+        db.upsert_session(make_session(session_id=sid, plan_tier="max_5x"))
+        span = make_llm_span(
+            model="claude-opus-4-6",
+            input_tokens=4_000,
+            output_tokens=1_000,
+            cache_tokens=COMPACT_MIN_CACHE_TOKENS + 10_000,
+            cost_usd=2.0,
+            session_id=sid,
+        )
+        span.start_time = BASE
+        db.insert_span(span)
+
+    diag = compute_context_diagnostic(
+        db.conn, BASE - timedelta(days=1), utcnow() + timedelta(days=1)
+    )
+    legacy_payload = diagnostic_to_dict(diag)
+    legacy_payload.pop("compact_candidate_sessions")
+    legacy_payload.pop("compact_candidate_reread_tokens")
+    legacy_payload.pop("compact_candidate_totals_partial")
+    partial_diag = diagnostic_from_dict(legacy_payload)
+
+    class _LegacyAccess:
+        def context_diagnostic(self, *, since, agent_id=None):
+            return partial_diag, Framing(
+                plan_tier="max_5x", pricing_mode="subscription",
+                plan_label="Claude Max 5x",
+            )
+
+    monkeypatch.setattr(
+        cmd_tokenmaxx_mod, "resolve_data_access", lambda _ctx: _LegacyAccess()
+    )
+
+    text_res = _invoke(db, _config("max_5x"))
+    assert text_res.exit_code == 0, text_res.output
+    assert f"{TOP_N}+ of {total_heavy}" in text_res.output
+    assert "restart `tj serve`" in text_res.output
+
+    json_res = _invoke(db, _config("max_5x"), "--json")
+    assert json_res.exit_code == 0, json_res.output
+    assert json.loads(json_res.output)["compact_candidate_totals_partial"] is True
+
+
 # ───────────────────────────── error paths ────────────────────────────────
 
 def test_requires_direct_db_connection(db):

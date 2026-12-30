@@ -134,6 +134,7 @@ def cmd_tokenmaxx(ctx: click.Context, agent: str | None, since: str,
             "compact_candidate_reread_share": round(
                 diag.compact_candidate_reread_share, 4
             ),
+            "compact_candidate_totals_partial": diag.compact_candidate_totals_partial,
             "tier": tier.label,
             "tier_emoji": tier.emoji,
             "tier_quip": tier.quip,
@@ -237,18 +238,29 @@ def _render(
     action = Text("💡 ")
     n_compact = diag.compact_candidate_sessions
     if n_compact > 0:
-        action.append(f"{n_compact} of {diag.sessions}", style="bold")
+        partial = diag.compact_candidate_totals_partial
+        count_label = f"{n_compact}+" if partial else f"{n_compact}"
+        share_label = (
+            f"≥{_pct(diag.compact_candidate_reread_share)}"
+            if partial else _pct(diag.compact_candidate_reread_share)
+        )
+        action.append(f"{count_label} of {diag.sessions}", style="bold")
         action.append(
             f" session{'s' if diag.sessions != 1 else ''} crossed the "
             f"compact threshold ("
         )
-        action.append(_pct(diag.compact_candidate_reread_share), style="bold")
+        action.append(share_label, style="bold")
         action.append(
             " of re-read tokens; only your live session can be compacted). "
             "Run "
         )
         action.append("tj context", style="bold green")
         action.append(" to see where to reclaim it.")
+        if partial:
+            action.append(
+                " (Partial count — restart `tj serve` for full totals.)",
+                style="dim yellow",
+            )
     elif overhead_share >= 0.50:
         action.append("Run ")
         action.append("tj context", style="bold green")
