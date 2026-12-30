@@ -607,9 +607,48 @@ def test_cli_api_persona_shows_dollar_counterfactual(db, monkeypatch):
     assert result.exit_code == 0, result.output
     flat = " ".join(re.sub(r"[│╭╮╰╯─]", " ", result.output).split())
     assert "went to Sonnet-shaped work" in flat
-    assert "Same work at the suggested tiers" in flat
+    assert "flagged model groups with a priced alternative" in flat
     assert "already billed" in flat
     assert "stays available for hard problems" not in flat
+
+
+def test_cli_api_labels_partial_mixed_model_counterfactual(db, monkeypatch):
+    """The CLI must not imply that the priced subset covers all flagged work."""
+    from tokenjam.core.optimize.analyzers import model_downgrade
+
+    _new_session(db, "partial-pricing", plan_tier="api")
+    _turn(db, "partial-pricing", 0, model="claude-fable-5", cost_usd=2.0)
+    _turn(db, "partial-pricing", 1, model="claude-opus-4-8", cost_usd=5.0)
+
+    # Simulate a missing alternative price while retaining real pricing and
+    # aggregation for the other model in the same flagged session.
+    original = model_downgrade._alt_unit_cost
+
+    def partial_price(provider, original_model, *args, **kwargs):
+        if original_model == "claude-opus-4-8":
+            return None
+        return original(provider, original_model, *args, **kwargs)
+
+    monkeypatch.setattr(model_downgrade, "_alt_unit_cost", partial_price)
+    audit = _audit(db)
+    assert audit.candidate_sessions == 1
+    assert audit.actual_cost_usd == pytest.approx(2.0)
+    assert audit.alternative_cost_usd > 0
+
+    import tokenjam.cli.main as cli_main
+    monkeypatch.setattr(cli_main, "load_config", lambda *a, **k: _api_config())
+    monkeypatch.setattr(cli_main, "open_db", lambda *a, **k: db)
+    monkeypatch.setattr("tokenjam.core.framing.config_declared_plan", lambda c: "api")
+    result = CliRunner().invoke(
+        cli_main.cli, ["quota-audit", "--since", "30d"], catch_exceptions=False,
+    )
+    assert result.exit_code == 0, result.output
+    flat = " ".join(re.sub(r"[│╭╮╰╯─]", " ", result.output).split())
+    assert "flagged model groups with a priced alternative" in flat
+    from tokenjam.utils.formatting import format_cost
+    assert f"{format_cost(audit.actual_cost_usd)} actual for those groups" in flat
+    assert f"suggested-tier cost ≈ {format_cost(audit.alternative_cost_usd)}" in flat
+    assert "already billed" in flat
 
 
 def test_api_nudge_without_pricing_data_stays_neutral():
