@@ -100,7 +100,7 @@ def _headline_nudge(audit: OpusQuotaAudit, framing: Framing) -> Any:
     """Persona-specific takeaway under the measured misallocation headline.
 
     - API-billed with pricing data: the retrospective counterfactual in dollars
-      — the same work priced at the suggested cheaper tiers, labelled as
+      — only flagged model groups with a priced alternative, labelled as
       already-billed so it never reads as a future "saving".
     - API-billed with NO pricing data (every candidate's model is absent from
       the pricing table, so ``actual_cost_usd == 0``): a neutral routing prompt.
@@ -115,9 +115,9 @@ def _headline_nudge(audit: OpusQuotaAudit, framing: Framing) -> Any:
         if audit.actual_cost_usd > 0:
             line = Text("\n→ ", style="dim")
             line.append(
-                f"Same work at the suggested tiers ≈ "
-                f"{format_cost(audit.alternative_cost_usd)} vs your "
-                f"{format_cost(audit.actual_cost_usd)} actual "
+                "For flagged model groups with a priced alternative: "
+                f"suggested-tier cost ≈ {format_cost(audit.alternative_cost_usd)} vs your "
+                f"{format_cost(audit.actual_cost_usd)} actual for those groups "
                 "(retrospective — already billed).",
                 style="dim",
             )
