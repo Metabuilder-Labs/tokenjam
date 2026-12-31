@@ -130,6 +130,23 @@ output_per_mtok = 50.00
 cache_read_per_mtok = 0.25
 cache_write_per_mtok = 12.50
 
+# Claude Opus 5.6 and Sonnet 5.6: standard Claude API USD rates per MTok.
+# Source (2026-12-31): https://platform.claude.com/docs/en/about-claude/pricing
+# Model IDs: https://platform.claude.com/docs/en/models/opus-5-6/overview
+# and https://platform.claude.com/docs/en/models/sonnet-5-6/overview
+# Cache writes below are 5-minute writes. Fast mode is not covered here.
+[anthropic.claude-opus-5-6]
+input_per_mtok = 4.00
+output_per_mtok = 20.00
+cache_read_per_mtok = 0.20
+cache_write_per_mtok = 5.00
+
+[anthropic.claude-sonnet-5-6]
+input_per_mtok = 2.00
+output_per_mtok = 10.00
+cache_read_per_mtok = 0.10
+cache_write_per_mtok = 2.50
+
 # Claude Opus 5.5 (`claude-opus-5-5`).
 [anthropic.claude-opus-5-5]
 input_per_mtok = 4.00
