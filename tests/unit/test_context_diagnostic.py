@@ -281,7 +281,7 @@ def test_quota_weight_constants_match_anthropic_pricing_table():
 
     # KNOWN DRIFT, named exactly rather than skipped. Anthropic's current
     # lineup no longer reads cache at a uniform 0.1x: Fable/Mythos 5.1 and 5.2
-    # read at 0.025x input and Opus 5.5 / Sonnet 5.5 at 0.05x (footnotes 1 and
+    # read at 0.025x input and Opus/Sonnet 5.5 and 5.6 at 0.05x (footnotes 1 and
     # 2 of https://platform.claude.com/docs/en/about-claude/pricing). For
     # traffic on these models the single 0.1 weight OVER-weights re-reads, so
     # the quota-weighted re-read share overstates. Fixing that needs a
@@ -294,7 +294,9 @@ def test_quota_weight_constants_match_anthropic_pricing_table():
         "claude-fable-5-1": 0.025,
         "claude-mythos-5-1": 0.025,
         "claude-opus-5-5": 0.05,
+        "claude-opus-5-6": 0.05,
         "claude-sonnet-5-5": 0.05,
+        "claude-sonnet-5-6": 0.05,
     }, (
         f"cache_read/input ratios diverging from CACHE_READ_QUOTA_WEIGHT "
         f"{CACHE_READ_QUOTA_WEIGHT}: {cache_read_divergent} — pricing drifted, "
