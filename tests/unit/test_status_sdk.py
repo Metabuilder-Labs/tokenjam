@@ -200,6 +200,26 @@ async def test_status_route_returns_sdk_services_live(_db, _client):
     assert len(svc[0]["cost_per_min"]) == 24
 
 
+async def test_status_dormant_service_includes_cost_before_discovery_window(_db, _client):
+    now = utcnow()
+    for days, cost in [(2, 1.25), (10, 3.50)]:
+        _db.insert_span(make_llm_span(
+            agent_id="svc-archive", start_time=now - timedelta(days=days), cost_usd=cost,
+        ))
+    _db.insert_span(make_llm_span(agent_id="svc-live", start_time=now, cost_usd=0.25))
+
+    resp = await _client.get("/api/v1/status")
+    assert resp.status_code == 200
+    services = {s["agent_id"]: s for s in resp.json()["sdk_services"]}
+    dormant = services["svc-archive"]
+    assert dormant["state"] == "long_dormant"
+    assert dormant["today_cost"] == 0
+    assert dormant["window_cost"] == 0
+    assert dormant["lifetime_cost"] == pytest.approx(4.75)
+    assert services["svc-live"]["lifetime_cost"] == pytest.approx(0.25)
+    assert services["svc-live"]["window_cost"] == pytest.approx(0.25)
+
+
 async def test_status_route_tags_coding_kind_on_archive(_db, _client):
     now = utcnow()
     _db.upsert_session(make_session(

@@ -3310,7 +3310,9 @@ function SdkServicesPanel({ services, framing, history }) {
         <div class="inact-name" title=${s.agent_id || ''}><span class="status-dot ${dotCls}"></span>${agentName(s)}</div>
         <div><span class=${'inact-tag ' + tagCls}>${tag}</span></div>
         <div class="inact-flat">${_flatlineSvg(flatColor)}<span class="inact-flatline">${extra}</span></div>
-        <div class="inact-meta"><span class="inact-seen">${seen}</span><br/>$${(s.today_cost || 0).toFixed(2)}<span class="unit"> today</span></div>
+        <div class="inact-meta"><span class="inact-seen">${seen}</span><br/>
+          ${s.lifetime_cost != null ? html`$${s.lifetime_cost.toFixed(2)}<span class="unit"> total</span>` : null}
+        </div>
         <div class="inact-actions">
           <a href=${'#/traces?agent_id=' + encodeURIComponent(s.agent_id)} onClick=${e => e.stopPropagation()}>Traces</a>
           <a href=${'#/cost?agent_id=' + encodeURIComponent(s.agent_id)} onClick=${e => e.stopPropagation()}>Cost</a>
