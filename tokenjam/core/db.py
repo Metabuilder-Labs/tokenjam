@@ -1992,13 +1992,13 @@ def sdk_service_series(
     Buckets `spans` by minute over the last `slots` minutes ending at `now`,
     zero-filled to a fixed-length grid so every agent yields exactly `slots`
     points (a flatline for services that emitted nothing recently). Also returns
-    window totals (for req/min + err-rate) and `last_seen` across ALL history —
-    a long-dormant service last emitted days ago, outside the sparkline window.
+    window totals (for req/min + err-rate) plus `last_seen` and `lifetime_cost`
+    across all stored spans, including those outside the discovery window.
 
     Powers the /status SDK-services zone (Prometheus-style sparklines). Returns
     {} when `conn` is None or no agents are given. Each agent maps to:
         {cost_per_min, calls_per_min, err_pct_per_min: [slots],
-         window_cost, window_calls, window_errors, window_tokens, last_seen}
+         window_cost, window_calls, window_errors, window_tokens, last_seen, lifetime_cost}
     """
     if conn is None or not agent_ids:
         return {}
@@ -2019,6 +2019,7 @@ def sdk_service_series(
             "window_errors": 0,
             "window_tokens": 0,
             "last_seen": None,
+            "lifetime_cost": 0.0,
         }
         for aid in agent_ids
     }
@@ -2056,15 +2057,17 @@ def sdk_service_series(
             float(errors) / calls * 100.0 if calls else 0.0
         )
 
-    ph1 = ", ".join(f"${i + 1}" for i in range(len(agent_ids)))
     seen_rows = conn.execute(
-        f"SELECT agent_id, MAX(COALESCE(end_time, start_time)) "
-        f"FROM spans WHERE agent_id IN ({ph1}) GROUP BY agent_id",
-        [*agent_ids],
+        """
+        SELECT agent_id, MAX(COALESCE(end_time, start_time)), COALESCE(SUM(cost_usd), 0.0)
+        FROM spans WHERE agent_id IN (SELECT unnest($1)) GROUP BY agent_id
+        """,
+        [agent_ids],
     ).fetchall()
-    for aid, last_seen in seen_rows:
+    for aid, last_seen, lifetime_cost in seen_rows:
         if aid in result:
             result[aid]["last_seen"] = last_seen
+            result[aid]["lifetime_cost"] = float(lifetime_cost)
 
     return result
 

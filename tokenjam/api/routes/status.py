@@ -319,6 +319,7 @@ def _build_sdk_services(db, config, agent_ids: list[str], now) -> list[dict]:
                 "state": state,
                 "last_seen": last_seen.isoformat(),
                 "today_cost": db.get_daily_cost(aid, now.date()),
+                "lifetime_cost": s["lifetime_cost"],
                 "cost_per_min": s.get("cost_per_min", []),
                 "calls_per_min": s.get("calls_per_min", []),
                 "err_pct_per_min": s.get("err_pct_per_min", []),
